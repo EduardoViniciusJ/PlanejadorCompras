@@ -28,6 +28,19 @@ public sealed record AiSettings
 
     public long MaxFileBytes { get; init; } = DefaultMaxFileBytes;
 
+    /// <summary>The file limit actually enforced: never above <see cref="HardMaxFileBytes"/>.</summary>
+    public long EffectiveMaxFileBytes => Math.Clamp(MaxFileBytes, 1, HardMaxFileBytes);
+
+    /// <summary>
+    /// Deadline of one provider call, owned by the server. The caller's cancellation is not used:
+    /// a request the client abandons keeps running so it is counted like any billed call.
+    /// The default covers the provider timeout twice (the SDK retries once) plus a margin.
+    /// </summary>
+    public TimeSpan ProviderCallTimeout { get; init; } = ProviderCallTimeoutFor(DefaultTimeoutSeconds);
+
+    public static TimeSpan ProviderCallTimeoutFor(int timeoutSeconds) =>
+        TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 5, 600) * 2 + 10);
+
     public int MaxInputCharacters { get; init; } = DefaultMaxInputCharacters;
 
     public int MaxOutputTokens { get; init; } = DefaultMaxOutputTokens;
