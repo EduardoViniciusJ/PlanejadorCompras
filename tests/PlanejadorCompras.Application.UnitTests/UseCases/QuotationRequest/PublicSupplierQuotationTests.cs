@@ -3,6 +3,7 @@ using Moq;
 using PlanejadorCompras.Application.Exceptions;
 using PlanejadorCompras.Application.Features.QuotationRequests.Contracts;
 using PlanejadorCompras.Application.Services;
+using PlanejadorCompras.Application.UseCases.QuotationRequest;
 using PlanejadorCompras.Domain.Entities;
 using PlanejadorCompras.Domain.Rules;
 using ItemQuoteEntity = PlanejadorCompras.Domain.Entities.ItemQuote;
@@ -174,7 +175,12 @@ public sealed class PublicSupplierQuotationTests
     {
         var issued = _context.IssueRequest();
         _context.Links.Add(ShoppingListSupplierEntity.Create(_context.List.Id, _context.SupplierA.Id));
-        var typedByBuyer = ItemQuoteEntity.Create(_context.Rice.Id, _context.SupplierA.Id, 30m);
+        // Typed before the request was sent: the answer replaces it.
+        var typedByBuyer = ItemQuoteEntity.Create(
+            _context.Rice.Id,
+            _context.SupplierA.Id,
+            30m,
+            SupplierQuotationTestContext.IssuedAt.UtcDateTime.AddDays(-1));
         _context.Quotes.Add(typedByBuyer);
         _context.Clock.UtcNow = _context.Clock.UtcNow.AddDays(1);
 
@@ -224,7 +230,7 @@ public sealed class PublicSupplierQuotationTests
     }
 
     [Fact]
-    public async Task Submit_ShouldReplaceThePreviousAnswerAndWithdrawPricesLeftBlank_WhileBeforeTheDeadline()
+    public async Task Submit_ShouldReplaceThePreviousAnswerAndWithdrawItsOwnPricesLeftBlank_WhileBeforeTheDeadline()
     {
         var issued = _context.IssueRequest();
         await _context.SubmitUseCase.ExecuteAsync(
@@ -247,8 +253,9 @@ public sealed class PublicSupplierQuotationTests
         var quote = Assert.Single(_context.Quotes);
         Assert.Equal(_context.Rice.Id, quote.ShoppingItemId);
         Assert.Equal(24m, quote.UnitPrice);
+        // The answer itself is replaced, but an empty field never erases the price map terms.
         Assert.Null(issued.QuotationA.Terms.FreightCost);
-        Assert.Null(Assert.Single(_context.Links).Terms.FreightCost);
+        Assert.Equal(40m, Assert.Single(_context.Links).Terms.FreightCost);
     }
 
     [Fact]
@@ -461,6 +468,165 @@ public sealed class PublicSupplierQuotationTests
             _context.SubmitUseCase.ExecuteAsync(issued.TokenA, ValidResponse(issued)));
 
         Assert.Equal("quotation_link_expired", exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldNotOverwriteAPriceTheBuyerChangedAfterSendingTheRequest()
+    {
+        var issued = _context.IssueRequest();
+        var typedByBuyer = ItemQuoteEntity.Create(
+            _context.Rice.Id,
+            _context.SupplierA.Id,
+            30m,
+            SupplierQuotationTestContext.IssuedAt.UtcDateTime.AddDays(-1));
+        _context.Quotes.Add(typedByBuyer);
+        // The buyer negotiated by phone and typed the new price after sending the link.
+        typedByBuyer.Update(
+            _context.Rice.Id,
+            _context.SupplierA.Id,
+            27m,
+            SupplierQuotationTestContext.IssuedAt.UtcDateTime.AddHours(2));
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddDays(1);
+
+        var result = await _context.SubmitUseCase.ExecuteAsync(issued.TokenA, ValidResponse(issued));
+
+        Assert.Equal(27m, typedByBuyer.UnitPrice);
+        Assert.Equal(8.90m, _context.Quotes.Single(quote => quote.ShoppingItemId == _context.Beans.Id).UnitPrice);
+        // The supplier's own answer is still recorded in full.
+        Assert.Equal(25.50m, result.Items.Single(item => item.Id == issued.RiceItem.Id).UnitPrice);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldNotOverwriteAPriceTheBuyerChangedAfterThePreviousAnswer()
+    {
+        var issued = _context.IssueRequest();
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddHours(1);
+        await _context.SubmitUseCase.ExecuteAsync(issued.TokenA, ValidResponse(issued));
+        var rice = _context.Quotes.Single(quote => quote.ShoppingItemId == _context.Rice.Id);
+        rice.Update(
+            _context.Rice.Id,
+            _context.SupplierA.Id,
+            20m,
+            SupplierQuotationTestContext.IssuedAt.UtcDateTime.AddHours(2));
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddHours(3);
+
+        await _context.SubmitUseCase.ExecuteAsync(
+            issued.TokenA,
+            new SubmitSupplierQuotationRequestDto(
+                [
+                    new SubmitSupplierQuotationPriceDto(issued.RiceItem.Id, 26m),
+                    new SubmitSupplierQuotationPriceDto(issued.BeansItem.Id, 9.10m)
+                ]));
+
+        Assert.Equal(20m, rice.UnitPrice);
+        Assert.Equal(9.10m, _context.Quotes.Single(quote => quote.ShoppingItemId == _context.Beans.Id).UnitPrice);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldNotRemoveAPriceTheBuyerChanged_WhenTheSupplierLeavesItBlank()
+    {
+        var issued = _context.IssueRequest();
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddHours(1);
+        await _context.SubmitUseCase.ExecuteAsync(issued.TokenA, ValidResponse(issued));
+        var beans = _context.Quotes.Single(quote => quote.ShoppingItemId == _context.Beans.Id);
+        beans.Update(
+            _context.Beans.Id,
+            _context.SupplierA.Id,
+            7.50m,
+            SupplierQuotationTestContext.IssuedAt.UtcDateTime.AddHours(2));
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddHours(3);
+
+        await _context.SubmitUseCase.ExecuteAsync(
+            issued.TokenA,
+            new SubmitSupplierQuotationRequestDto(
+                [new SubmitSupplierQuotationPriceDto(issued.RiceItem.Id, 26m)]));
+
+        Assert.Contains(beans, _context.Quotes);
+        Assert.Equal(7.50m, beans.UnitPrice);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldOnlyApplyTheTermsTheSupplierFilledIn()
+    {
+        var issued = _context.IssueRequest();
+        var link = ShoppingListSupplierEntity.Create(_context.List.Id, _context.SupplierA.Id);
+        link.UpdateTerms(
+            CommercialTerms.Create(10, "30/60 dias", 50m, 300m, null, "Combinado por telefone."),
+            SupplierQuotationTestContext.IssuedAt.UtcDateTime);
+        _context.Links.Add(link);
+
+        await _context.SubmitUseCase.ExecuteAsync(
+            issued.TokenA,
+            new SubmitSupplierQuotationRequestDto(
+                [new SubmitSupplierQuotationPriceDto(issued.RiceItem.Id, 24m)],
+                DeliveryDays: 4));
+
+        Assert.Equal(4, link.Terms.DeliveryDays);
+        Assert.Equal("30/60 dias", link.Terms.PaymentTerms);
+        Assert.Equal(50m, link.Terms.FreightCost);
+        Assert.Equal(300m, link.Terms.MinimumOrderValue);
+        Assert.Equal("Combinado por telefone.", link.Terms.Notes);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldBeRefused_WhenTheBuyerSentANewerRequestToTheSameSupplier()
+    {
+        var older = _context.IssueRequest();
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddHours(1);
+        _context.IssueRequest();
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            _context.SubmitUseCase.ExecuteAsync(older.TokenA, ValidResponse(older)));
+        var page = await _context.GetPublicUseCase.ExecuteAsync(older.TokenA);
+
+        Assert.Equal("quotation_superseded", exception.ErrorCode);
+        Assert.False(page.CanRespond);
+        Assert.Equal(PublicQuotationClosedReason.Superseded, page.ClosedReason);
+        Assert.Null(older.QuotationA.RespondedAtUtc);
+        Assert.Empty(_context.Quotes);
+        _context.UnitOfWork.Verify(unit => unit.CommitAsync(It.IsAny<CancellationToken>()), Times.AtMostOnce);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldStillBeAccepted_WhenTheNewerLinkForTheSupplierWasRevoked()
+    {
+        var older = _context.IssueRequest();
+        _context.Clock.UtcNow = SupplierQuotationTestContext.IssuedAt.AddHours(1);
+        var newer = _context.IssueRequest();
+        newer.QuotationA.Revoke(_context.Clock.UtcNow.UtcDateTime);
+
+        var result = await _context.SubmitUseCase.ExecuteAsync(older.TokenA, ValidResponse(older));
+
+        Assert.NotNull(result.RespondedAtUtc);
+    }
+
+    [Fact]
+    public async Task Submit_ShouldBeRefused_WhenAPurchaseOrderWasPlacedWithTheSupplier()
+    {
+        var issued = _context.IssueRequest();
+        _context.PurchaseOrders.Add((_context.List.Id, _context.SupplierA.Id));
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            _context.SubmitUseCase.ExecuteAsync(issued.TokenA, ValidResponse(issued)));
+        var page = await _context.GetPublicUseCase.ExecuteAsync(issued.TokenA);
+        var otherSupplier = await _context.GetPublicUseCase.ExecuteAsync(issued.TokenB);
+
+        Assert.Equal("quotation_closed_by_order", exception.ErrorCode);
+        Assert.Equal(PublicQuotationClosedReason.Ordered, page.ClosedReason);
+        Assert.True(otherSupplier.CanRespond);
+        Assert.Null(issued.QuotationA.RespondedAtUtc);
+        Assert.Empty(_context.Quotes);
+    }
+
+    [Fact]
+    public async Task Get_ShouldNotShowAnEmailAsTheBuyerName_ForRequestsIssuedBeforeTheFix()
+    {
+        var issued = _context.IssueRequest(buyerName: "marina@empresa.com.br");
+
+        var page = await _context.GetPublicUseCase.ExecuteAsync(issued.TokenA);
+
+        Assert.Equal(BuyerDisplayName.Fallback, page.BuyerName);
+        Assert.DoesNotContain("marina@", JsonSerializer.Serialize(page));
     }
 
     private static SubmitSupplierQuotationRequestDto ValidResponse(IssuedRequest issued) =>

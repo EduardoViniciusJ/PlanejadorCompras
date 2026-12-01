@@ -4,6 +4,7 @@ using PlanejadorCompras.Application.UseCases.QuotationRequest;
 using PlanejadorCompras.Domain.Entities;
 using PlanejadorCompras.Domain.Repositories;
 using PlanejadorCompras.Domain.Repositories.ItemQuote;
+using PlanejadorCompras.Domain.Repositories.PurchaseOrder;
 using PlanejadorCompras.Domain.Repositories.QuotationRequest;
 using PlanejadorCompras.Domain.Repositories.ShoppingItem;
 using PlanejadorCompras.Domain.Repositories.ShoppingList;
@@ -96,6 +97,15 @@ internal sealed class SupplierQuotationTestContext
         ItemQuoteRepository
             .Setup(repository => repository.Remove(It.IsAny<ItemQuoteEntity>()))
             .Callback<ItemQuoteEntity>(quote => Quotes.Remove(quote));
+
+        PurchaseOrderRepository
+            .Setup(repository => repository.ExistsForSourceAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid userId, Guid listId, Guid supplierId, CancellationToken _) =>
+                userId == UserId && PurchaseOrders.Contains((listId, supplierId)));
     }
 
     public Guid UserId { get; } = Guid.NewGuid();
@@ -132,9 +142,17 @@ internal sealed class SupplierQuotationTestContext
             {
                 EmailServiceResolutions++;
                 return EmailService.Object;
-            }));
+            }),
+            new QuotationEmailQuota(EmailUsage));
 
-    public PublicSupplierQuotationResolver Resolver => new(Requests, Clock);
+    public InMemoryQuotationEmailUsageStore EmailUsage { get; } = new();
+
+    /// <summary>Purchase orders placed by the buyer, as (list, supplier).</summary>
+    public List<(Guid ShoppingListId, Guid SupplierId)> PurchaseOrders { get; } = [];
+
+    public Mock<IPurchaseOrderRepository> PurchaseOrderRepository { get; } = new();
+
+    public PublicSupplierQuotationResolver Resolver => new(Requests, PurchaseOrderRepository.Object, Clock);
 
     public GetPublicSupplierQuotationUseCase GetPublicUseCase => new(Resolver, UnitOfWork.Object);
 
@@ -152,14 +170,17 @@ internal sealed class SupplierQuotationTestContext
     /// Issues a request for both suppliers and returns the raw token of each one, the way
     /// the buyer receives them (inside the link) when the request is created.
     /// </summary>
-    public IssuedRequest IssueRequest(DateOnly? deadline = null, bool withoutDeadline = false)
+    public IssuedRequest IssueRequest(
+        DateOnly? deadline = null,
+        bool withoutDeadline = false,
+        string buyerName = "Marina Compradora")
     {
         var request = QuotationRequestEntity.Create(
             UserId,
             List.Id,
             List.Name,
             null,
-            "Marina Compradora",
+            buyerName,
             "marina@empresa.com.br",
             withoutDeadline ? null : deadline ?? Deadline,
             "Rua A, 10",
@@ -242,6 +263,20 @@ internal sealed class InMemoryQuotationRequestRepository : IQuotationRequestRepo
         CancellationToken cancellationToken = default) =>
         Task.FromResult(Stored.Where(request => request.UserId == userId).ToList());
 
+    public Task<bool> HasNewerSupplierQuotationAsync(
+        Guid userId,
+        Guid shoppingListId,
+        Guid supplierId,
+        Guid excludingRequestId,
+        DateTime createdAfterUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Stored.Any(request => request.Id != excludingRequestId
+            && request.UserId == userId
+            && request.SourceShoppingListId == shoppingListId
+            && request.CreatedAtUtc > createdAfterUtc
+            && request.SupplierQuotations.Any(quotation =>
+                quotation.SupplierId == supplierId && !quotation.IsRevoked)));
+
     public Task<bool> DeleteForUserAsync(
         Guid id,
         Guid userId,
@@ -253,6 +288,45 @@ internal sealed class InMemoryQuotationRequestRepository : IQuotationRequestRepo
         CancellationToken cancellationToken = default)
     {
         Stored.Add(request);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Same contract as the PostgreSQL store: a counter never passes its limit.</summary>
+internal sealed class InMemoryQuotationEmailUsageStore : IQuotationEmailUsageStore
+{
+    public Dictionary<(Guid UserId, DateOnly Day, string Recipient), int> Counts { get; } = [];
+
+    public Task<bool> TryReserveAsync(
+        Guid userId,
+        DateOnly day,
+        string recipient,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var key = (userId, day, recipient);
+        var used = Counts.GetValueOrDefault(key);
+        if (used >= limit)
+        {
+            return Task.FromResult(false);
+        }
+
+        Counts[key] = used + 1;
+        return Task.FromResult(true);
+    }
+
+    public Task ReleaseAsync(
+        Guid userId,
+        DateOnly day,
+        string recipient,
+        CancellationToken cancellationToken = default)
+    {
+        var key = (userId, day, recipient);
+        if (Counts.GetValueOrDefault(key) > 0)
+        {
+            Counts[key]--;
+        }
+
         return Task.CompletedTask;
     }
 }

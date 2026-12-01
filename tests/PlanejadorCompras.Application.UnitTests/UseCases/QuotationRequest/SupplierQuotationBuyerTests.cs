@@ -181,7 +181,7 @@ public sealed class SupplierQuotationBuyerTests
     public async Task Email_ShouldEncodeTextTypedByUsers()
     {
         _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
-        _context.CurrentUser.SetupGet(user => user.Name).Returns("<script>alert(1)</script>\r\nBcc: x@y.z");
+        _context.CurrentUser.SetupGet(user => user.Name).Returns("<script>alert(1)</script>\r\nX-Injected: sim");
         string? subject = null;
         string? body = null;
         _context.EmailService
@@ -333,6 +333,193 @@ public sealed class SupplierQuotationBuyerTests
                     new CommercialTermsRequestDto(FreightCost: 10m)));
 
         Assert.Equal("shopping_list_supplier_not_found", exception.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Email_ShouldStopAtTheDailyLimitPerRecipient_AndNotCallTheProvider()
+    {
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        var deliveries = new List<string?>();
+
+        for (var attempt = 0; attempt <= QuotationEmailRules.DailyLimitPerRecipient; attempt++)
+        {
+            var result = await CreateUseCase().ExecuteAsync(
+                _context.List.Id,
+                new QuotationRequestPdfRequestDto(SupplierIds: [_context.SupplierA.Id], SendEmail: true));
+            deliveries.Add(result.Suppliers.Single().EmailDelivery);
+        }
+
+        Assert.All(
+            deliveries.Take(QuotationEmailRules.DailyLimitPerRecipient),
+            delivery => Assert.Equal(SupplierQuotationEmailSender.Sent, delivery));
+        Assert.Equal(SupplierQuotationEmailSender.LimitReached, deliveries[^1]);
+        _context.EmailService.Verify(
+            email => email.SendEmailAsync(
+                "vendas@alfa.com.br",
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()),
+            Times.Exactly(QuotationEmailRules.DailyLimitPerRecipient));
+    }
+
+    [Fact]
+    public async Task Email_ShouldCountTheSameAddressRegardlessOfCaseAndSpaces()
+    {
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        var day = QuotationEmailRules.DayOf(_context.Clock.UtcNow.UtcDateTime);
+        _context.EmailUsage.Counts[(_context.UserId, day, "vendas@alfa.com.br")] =
+            QuotationEmailRules.DailyLimitPerRecipient;
+        var issued = _context.IssueRequest();
+        issued.QuotationA.UpdateContact("  VENDAS@Alfa.com.br ", null);
+
+        var result = await RotateUseCaseWithoutContactRefresh().ExecuteAsync(
+            issued.Request.Id,
+            issued.QuotationA.Id,
+            new SupplierQuotationLinkRequestDto(SendEmail: true));
+
+        Assert.Equal(SupplierQuotationEmailSender.LimitReached, result.EmailDelivery);
+        _context.EmailService.Verify(
+            email => email.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Email_ShouldStopAtTheDailyLimitPerUser_WhateverTheRecipient()
+    {
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        var day = QuotationEmailRules.DayOf(_context.Clock.UtcNow.UtcDateTime);
+        _context.EmailUsage.Counts[(_context.UserId, day, QuotationEmailUsage.AllRecipients)] =
+            QuotationEmailRules.DailyLimitPerUser;
+
+        var result = await CreateUseCase().ExecuteAsync(
+            _context.List.Id,
+            new QuotationRequestPdfRequestDto(SupplierIds: [_context.SupplierA.Id], SendEmail: true));
+
+        Assert.Equal(SupplierQuotationEmailSender.LimitReached, result.Suppliers.Single().EmailDelivery);
+        Assert.Null(_context.Requests.Stored.Single().SupplierQuotations.First().EmailSentAtUtc);
+        _context.EmailService.Verify(
+            email => email.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Email_ShouldGiveTheQuotaBack_WhenTheProviderFails()
+    {
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        _context.EmailService
+            .Setup(email => email.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("provider down"));
+
+        var result = await CreateUseCase().ExecuteAsync(
+            _context.List.Id,
+            new QuotationRequestPdfRequestDto(SupplierIds: [_context.SupplierA.Id], SendEmail: true));
+
+        Assert.Equal(SupplierQuotationEmailSender.Failed, result.Suppliers.Single().EmailDelivery);
+        Assert.NotEmpty(_context.EmailUsage.Counts);
+        Assert.All(_context.EmailUsage.Counts.Values, count => Assert.Equal(0, count));
+    }
+
+    [Fact]
+    public async Task RotateLinkWithEmail_ShouldBeRefusedRightAfterAnotherEmail_AndKeepTheCurrentLink()
+    {
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        var issued = _context.IssueRequest();
+        await RotateUseCase().ExecuteAsync(
+            issued.Request.Id,
+            issued.QuotationA.Id,
+            new SupplierQuotationLinkRequestDto(SendEmail: true));
+        var hashAfterFirstEmail = issued.QuotationA.TokenHash;
+        _context.Clock.UtcNow = _context.Clock.UtcNow.AddMinutes(1);
+
+        var exception = await Assert.ThrowsAsync<TooManyRequestsException>(() =>
+            RotateUseCase().ExecuteAsync(
+                issued.Request.Id,
+                issued.QuotationA.Id,
+                new SupplierQuotationLinkRequestDto(SendEmail: true)));
+
+        Assert.Equal("supplier_email_sent_recently", exception.ErrorCode);
+        Assert.NotNull(exception.RetryAfter);
+        Assert.Equal(hashAfterFirstEmail, issued.QuotationA.TokenHash);
+        _context.EmailService.Verify(
+            email => email.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task RotateLinkWithEmail_ShouldSendAgain_AfterTheCooldown()
+    {
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        var issued = _context.IssueRequest();
+        await RotateUseCase().ExecuteAsync(
+            issued.Request.Id,
+            issued.QuotationA.Id,
+            new SupplierQuotationLinkRequestDto(SendEmail: true));
+        _context.Clock.UtcNow = _context.Clock.UtcNow + QuotationEmailRules.ResendCooldown;
+
+        var result = await RotateUseCase().ExecuteAsync(
+            issued.Request.Id,
+            issued.QuotationA.Id,
+            new SupplierQuotationLinkRequestDto(SendEmail: true));
+
+        Assert.Equal(SupplierQuotationEmailSender.Sent, result.EmailDelivery);
+    }
+
+    [Fact]
+    public async Task Create_ShouldNeverShowTheBuyerEmailAsTheNameSeenBySuppliers()
+    {
+        // Accounts with e-mail and password carry the address as session name.
+        _context.CurrentUser.SetupGet(user => user.Name).Returns("marina@empresa.com.br");
+        _context.EmailAvailability.SetupGet(email => email.IsAvailable).Returns(true);
+        string? subject = null;
+        string? body = null;
+        _context.EmailService
+            .Setup(email => email.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback<string, string, string, CancellationToken>((_, sentSubject, sentBody, _) =>
+            {
+                subject = sentSubject;
+                body = sentBody;
+            })
+            .Returns(Task.CompletedTask);
+
+        await CreateUseCase().ExecuteAsync(
+            _context.List.Id,
+            new QuotationRequestPdfRequestDto(SupplierIds: [_context.SupplierA.Id], SendEmail: true));
+
+        var request = Assert.Single(_context.Requests.Stored);
+        Assert.Equal(BuyerDisplayName.Fallback, request.BuyerName);
+        Assert.DoesNotContain("marina@", subject!);
+        Assert.DoesNotContain("marina@", body!);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(365 * 6)]
+    public async Task UpdateTerms_ShouldRejectAnInvalidProposalValidity(int daysFromToday)
+    {
+        _context.Links.Add(ShoppingListSupplierEntity.Create(_context.List.Id, _context.SupplierA.Id));
+        var today = QuotationEmailRules.DayOf(_context.Clock.UtcNow.UtcDateTime);
+
+        var exception = await Assert.ThrowsAsync<BadRequestException>(() =>
+            new UpdateShoppingListSupplierTermsUseCase(
+                _context.LinkRepository.Object,
+                _listAccess.Object,
+                _supplierAccess.Object,
+                _context.UnitOfWork.Object,
+                _context.Clock).ExecuteAsync(
+                    _context.List.Id,
+                    _context.SupplierA.Id,
+                    new CommercialTermsRequestDto(ProposalValidUntil: today.AddDays(daysFromToday))));
+
+        Assert.Equal("commercial_terms_invalid_valid_until", exception.ErrorCode);
+        Assert.True(Assert.Single(_context.Links).Terms.IsEmpty);
+        _context.UnitOfWork.Verify(unit => unit.CommitAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>Rotation that keeps the contact stored in the quotation (supplier not found).</summary>
+    private RotateSupplierQuotationLinkUseCase RotateUseCaseWithoutContactRefresh()
+    {
+        _context.Suppliers.Remove(_context.SupplierA.Id);
+        return RotateUseCase();
     }
 
     private CreateQuotationRequestUseCase CreateUseCase() =>

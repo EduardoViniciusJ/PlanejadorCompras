@@ -180,7 +180,8 @@ public sealed class QuotationRequestUseCasesTests
             new Mock<IFrontendUrlService>().Object,
             new SupplierQuotationEmailSender(
                 new Mock<IEmailAvailability>().Object,
-                new Lazy<IEmailService>(() => throw new InvalidOperationException("E-mail is not used here."))),
+                new Lazy<IEmailService>(() => throw new InvalidOperationException("E-mail is not used here.")),
+                new QuotationEmailQuota(new InMemoryQuotationEmailUsageStore())),
             _currentUser.Object,
             _unitOfWork.Object,
             new FixedTimeProvider(Now));
