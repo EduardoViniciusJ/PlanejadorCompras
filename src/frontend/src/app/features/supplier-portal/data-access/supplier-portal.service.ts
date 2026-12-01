@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
@@ -8,6 +8,9 @@ import {
   SubmitSupplierQuotationDto,
 } from '../dtos/supplier-portal.dto';
 
+/** Cabeçalho que leva o token. Fora do endereço, ele não aparece em logs de servidor nem de proxy. */
+export const QUOTATION_TOKEN_HEADER = 'X-Quotation-Token';
+
 /** Acesso do fornecedor à própria cotação. O token do link é a única credencial. */
 @Injectable({ providedIn: 'root' })
 export class SupplierPortalService {
@@ -15,9 +18,9 @@ export class SupplierPortalService {
 
   /** Abrir a cotação também registra que o fornecedor a viu. */
   get(token: string): Observable<PublicSupplierQuotationDto> {
-    return this.http.get<PublicSupplierQuotationDto>(
-      buildApiUrl(`/api/public/quotations/${encodeURIComponent(token)}`),
-    );
+    return this.http.get<PublicSupplierQuotationDto>(buildApiUrl('/api/public/quotation'), {
+      headers: tokenHeaders(token),
+    });
   }
 
   respond(
@@ -25,8 +28,13 @@ export class SupplierPortalService {
     response: SubmitSupplierQuotationDto,
   ): Observable<PublicSupplierQuotationDto> {
     return this.http.post<PublicSupplierQuotationDto>(
-      buildApiUrl(`/api/public/quotations/${encodeURIComponent(token)}/response`),
+      buildApiUrl('/api/public/quotation/response'),
       response,
+      { headers: tokenHeaders(token) },
     );
   }
+}
+
+function tokenHeaders(token: string): HttpHeaders {
+  return new HttpHeaders({ [QUOTATION_TOKEN_HEADER]: token });
 }

@@ -17,10 +17,10 @@ import {
   QuotationRequestItemDto,
   SupplierQuotationDto,
 } from '../../dtos/quotation-request.dto';
+import { formatCurrency } from '../../../../shared/format/money';
 import {
   CommercialTermLine,
   commercialTermLines,
-  formatCurrency,
   formatDateOnly,
   formatDateTime,
 } from '../../models/supplier-quotation';
@@ -197,6 +197,14 @@ export class QuotationRequestDetailPageComponent implements OnInit {
       return;
     }
 
+    if (action === 'renew-email' && supplier.emailDelivery === 'limit_reached') {
+      this.actionError.set(
+        `O link novo de ${supplier.supplierName} foi gerado, mas o limite diário de e-mails foi atingido. ` +
+          'Copie o link ou envie pelo WhatsApp.',
+      );
+      return;
+    }
+
     if (action === 'renew-email' && supplier.emailDelivery !== 'sent') {
       this.actionError.set(
         `O link novo de ${supplier.supplierName} foi gerado, mas o e-mail não pôde ser enviado. ` +
@@ -271,6 +279,8 @@ function supplierActionErrorMessage(errorCode: string | undefined): string {
       return 'O envio por e-mail não está configurado neste ambiente. Gere o link e envie pelo WhatsApp.';
     case 'supplier_without_email':
       return 'Este fornecedor não tem e-mail cadastrado. Gere o link e envie pelo WhatsApp.';
+    case 'supplier_email_sent_recently':
+      return 'Um e-mail com o link foi enviado a este fornecedor há poucos minutos. Aguarde um pouco ou copie o link.';
     case 'rate_limited':
       return 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.';
     default:

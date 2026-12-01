@@ -5,7 +5,7 @@ export type CreateQuotationRequestDto = QuotationRequestPdfRequestDto;
 export type SupplierQuotationStatus = 'sent' | 'viewed' | 'responded';
 
 /** Resultado do envio por e-mail, devolvido só na resposta que tentou enviar. */
-export type EmailDelivery = 'sent' | 'failed' | 'no_address' | 'unavailable';
+export type EmailDelivery = 'sent' | 'failed' | 'no_address' | 'unavailable' | 'limit_reached';
 
 export interface CommercialTermsDto {
   readonly deliveryDays: number | null;

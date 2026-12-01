@@ -17,6 +17,7 @@ const EMAIL_DELIVERY_LABELS: Record<EmailDelivery, string> = {
   failed: 'O e-mail não pôde ser enviado. Use o link.',
   no_address: 'Sem e-mail cadastrado. Use o link.',
   unavailable: 'Envio por e-mail indisponível. Use o link.',
+  limit_reached: 'Limite diário de e-mails atingido. Use o link.',
 };
 
 @Component({

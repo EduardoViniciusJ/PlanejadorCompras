@@ -1,3 +1,12 @@
+/** Formatação e leitura de valores em reais, compartilhadas entre comprador e fornecedor. */
+
+const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+/** Valor para exibição: "R$ 1.234,50". */
+export function formatCurrency(value: number): string {
+  return currencyFormatter.format(value);
+}
+
 /** Mesmo teto aceito pelo servidor para preços e valores das condições comerciais. */
 export const MAXIMUM_AMOUNT = 999_999_999.99;
 

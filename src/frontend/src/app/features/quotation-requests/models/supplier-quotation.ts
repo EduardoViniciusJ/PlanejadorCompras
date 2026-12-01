@@ -1,3 +1,4 @@
+import { formatCurrency } from '../../../shared/format/money';
 import { CommercialTermsDto, SupplierQuotationStatus } from '../dtos/quotation-request.dto';
 
 export type StatusTone = 'neutral' | 'info' | 'success' | 'danger';
@@ -43,12 +44,6 @@ export function formatDateTime(value: string): string {
 export function formatDateOnly(value: string): string {
   const [year, month, day] = value.split('-').map(Number);
   return new Intl.DateTimeFormat('pt-BR').format(new Date(year, month - 1, day));
-}
-
-const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-
-export function formatCurrency(value: number): string {
-  return currencyFormatter.format(value);
 }
 
 export function formatDeliveryDays(days: number): string {

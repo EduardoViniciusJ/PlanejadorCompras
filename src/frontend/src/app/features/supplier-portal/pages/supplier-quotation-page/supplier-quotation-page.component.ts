@@ -8,23 +8,58 @@ import { ActivatedRoute } from '@angular/router';
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { BrandMarkComponent } from '../../../../shared/ui/brand-mark/brand-mark.component';
 import {
+  MoneyParseResult,
   formatCurrency,
-  formatDateOnly,
-  formatDateTime,
-} from '../../../quotation-requests/models/supplier-quotation';
+  formatMoneyInput,
+  parseMoney,
+} from '../../../../shared/format/money';
+import { formatDateOnly, formatDateTime } from '../../../quotation-requests/models/supplier-quotation';
 import { SupplierPortalService } from '../../data-access/supplier-portal.service';
 import {
+  PublicQuotationClosedReason,
   PublicQuotationItemDto,
   PublicSupplierQuotationDto,
   SubmitSupplierQuotationDto,
 } from '../../dtos/supplier-portal.dto';
-import { MoneyParseResult, formatMoneyInput, parseMoney } from '../../models/money-input';
 
 interface LoadFailure {
   readonly title: string;
   readonly message: string;
   readonly canRetry: boolean;
 }
+
+interface ClosedMessage {
+  readonly title: string;
+  readonly unanswered: string;
+  readonly submitError: string;
+}
+
+/** Textos de quando a cotação não aceita mais respostas, por motivo. */
+const CLOSED_MESSAGES: Record<PublicQuotationClosedReason, ClosedMessage> = {
+  deadline: {
+    title: 'Prazo encerrado',
+    unanswered: 'O prazo para responder terminou e esta cotação não aceita mais respostas.',
+    submitError: 'O prazo para responder terminou. A cotação não pode mais ser enviada nem alterada.',
+  },
+  superseded: {
+    title: 'Há uma cotação mais recente',
+    unanswered:
+      'O comprador enviou uma solicitação mais nova para você. Responda pelo link mais recente que recebeu.',
+    submitError:
+      'O comprador enviou uma solicitação mais nova para você. Responda pelo link mais recente que recebeu.',
+  },
+  ordered: {
+    title: 'Cotação encerrada',
+    unanswered: 'O comprador já fez o pedido de compra e esta cotação não aceita mais respostas.',
+    submitError: 'O comprador já fez o pedido de compra. A cotação não pode mais ser enviada nem alterada.',
+  },
+};
+
+const CLOSED_REASON_BY_ERROR_CODE: Readonly<Record<string, PublicQuotationClosedReason>> = {
+  quotation_response_deadline_passed: 'deadline',
+  quotation_superseded: 'superseded',
+  quotation_closed_by_order: 'ordered',
+};
 
 const MAXIMUM_DELIVERY_DAYS = 365;
 const PRICE_FORMAT_ERROR = 'Use um valor como 12,50.';
@@ -113,10 +148,23 @@ export class SupplierQuotationPageComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    // O endereço desta página carrega o token: nunca deve seguir como "referer".
+    // O endereço desta página carrega o token: nunca deve seguir como "referer". A política
+    // global do index.html é restaurada ao sair, nunca removida.
+    const previousReferrer = this.meta.getTag('name="referrer"')?.content ?? null;
     this.meta.updateTag({ name: 'referrer', content: 'no-referrer' });
-    this.destroyRef.onDestroy(() => this.meta.removeTag('name="referrer"'));
+    this.destroyRef.onDestroy(() => {
+      if (previousReferrer === null) {
+        this.meta.removeTag('name="referrer"');
+      } else {
+        this.meta.updateTag({ name: 'referrer', content: previousReferrer });
+      }
+    });
     this.load();
+  }
+
+  /** Textos do aviso de cotação encerrada; sem motivo informado, vale o do prazo. */
+  protected closedMessage(quotation: PublicSupplierQuotationDto): ClosedMessage {
+    return CLOSED_MESSAGES[quotation.closedReason ?? 'deadline'];
   }
 
   protected retry(): void {
@@ -294,9 +342,12 @@ export class SupplierQuotationPageComponent implements OnInit {
 
   private handleSubmitError(error: HttpErrorResponse): void {
     const errorCode = (error.error as { errorCode?: string } | null)?.errorCode;
-    if (errorCode === 'quotation_response_deadline_passed') {
-      this.submitError.set('O prazo para responder terminou. A cotação não pode mais ser enviada nem alterada.');
-      this.quotation.update((quotation) => (quotation ? { ...quotation, canRespond: false } : quotation));
+    const closedReason = CLOSED_REASON_BY_ERROR_CODE[errorCode ?? ''];
+    if (closedReason) {
+      this.submitError.set(CLOSED_MESSAGES[closedReason].submitError);
+      this.quotation.update((quotation) =>
+        quotation ? { ...quotation, canRespond: false, closedReason } : quotation,
+      );
       return;
     }
 

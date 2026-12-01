@@ -17,6 +17,7 @@ const QUOTATION: PublicSupplierQuotationDto = {
   deliveryAddress: null,
   instructions: null,
   canRespond: true,
+  closedReason: null,
   respondedAtUtc: null,
   terms: null,
   items: [
@@ -125,6 +126,50 @@ describe('SupplierQuotationPageComponent', () => {
     submit(fixture);
 
     expect(fixture.nativeElement.textContent).toContain('O prazo para responder terminou');
+    expect(fixture.nativeElement.querySelector('[data-testid="portal-submit"]')).toBeNull();
+  });
+
+  it('restaura a política de referrer global ao sair da página, sem removê-la', async () => {
+    const global = document.createElement('meta');
+    global.name = 'referrer';
+    global.content = 'strict-origin-when-cross-origin';
+    document.head.appendChild(global);
+    try {
+      const fixture = await create();
+      expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe(
+        'no-referrer',
+      );
+
+      fixture.destroy();
+
+      const restored = document.head.querySelectorAll('meta[name="referrer"]');
+      expect(restored.length).toBe(1);
+      expect(restored[0].getAttribute('content')).toBe('strict-origin-when-cross-origin');
+    } finally {
+      document.head.querySelectorAll('meta[name="referrer"]').forEach((meta) => meta.remove());
+    }
+  });
+
+  it('explica quando o comprador enviou uma solicitação mais recente', async () => {
+    service.get.mockReturnValue(
+      of({ ...QUOTATION, canRespond: false, closedReason: 'superseded' as const }),
+    );
+    const fixture = await create();
+
+    expect(fixture.nativeElement.textContent).toContain('Há uma cotação mais recente');
+    expect(fixture.nativeElement.querySelector('[data-testid="portal-submit"]')).toBeNull();
+  });
+
+  it.each([
+    ['quotation_superseded', 'solicitação mais nova'],
+    ['quotation_closed_by_order', 'já fez o pedido de compra'],
+  ])('bloqueia o envio quando a resposta é recusada com %s', async (code, message) => {
+    service.respond.mockReturnValue(throwError(() => httpError(409, code)));
+    const fixture = await create();
+    type(fixture, '[data-testid="portal-price-0"]', '10');
+    submit(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain(message);
     expect(fixture.nativeElement.querySelector('[data-testid="portal-submit"]')).toBeNull();
   });
 

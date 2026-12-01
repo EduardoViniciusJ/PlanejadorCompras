@@ -1,5 +1,11 @@
 import { CommercialTermsDto } from '../../quotation-requests/dtos/quotation-request.dto';
 
+/**
+ * deadline: o prazo terminou; superseded: o comprador enviou uma solicitação mais recente;
+ * ordered: o comprador já fez o pedido de compra com este fornecedor.
+ */
+export type PublicQuotationClosedReason = 'deadline' | 'superseded' | 'ordered';
+
 export interface PublicQuotationItemDto {
   readonly id: string;
   readonly name: string;
@@ -18,8 +24,10 @@ export interface PublicSupplierQuotationDto {
   readonly responseDeadline: string | null;
   readonly deliveryAddress: string | null;
   readonly instructions: string | null;
-  /** `false` depois do prazo: a resposta fica só para leitura. */
+  /** `false` depois do prazo ou quando a cotação foi encerrada: a resposta fica só para leitura. */
   readonly canRespond: boolean;
+  /** Por que a cotação não aceita mais respostas; `null` enquanto aceita. */
+  readonly closedReason: PublicQuotationClosedReason | null;
   readonly respondedAtUtc: string | null;
   readonly terms: CommercialTermsDto | null;
   readonly items: readonly PublicQuotationItemDto[];

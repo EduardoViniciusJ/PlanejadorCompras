@@ -80,13 +80,13 @@
         <div class="alert alert-warning alert-soft" role="status" data-testid="portal-closed">
           <app-icon name="lock" [size]="22" />
           <div>
-            <strong class="block">Prazo encerrado</strong>
+            <strong class="block">{{ closedMessage(quotation).title }}</strong>
             <span>
               @if (quotation.respondedAtUtc) {
                 Sua resposta de {{ formatDateTime(quotation.respondedAtUtc) }} está registrada e
                 não pode mais ser alterada.
               } @else {
-                O prazo para responder terminou e esta cotação não aceita mais respostas.
+                {{ closedMessage(quotation).unanswered }}
               }
             </span>
           </div>
