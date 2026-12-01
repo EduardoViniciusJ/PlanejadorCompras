@@ -7,6 +7,8 @@ namespace PlanejadorCompras.Infrastructure.Persistence.Configurations;
 
 public sealed class SupplierQuotationConfiguration : IEntityTypeConfiguration<SupplierQuotation>
 {
+    public const string ConcurrencyTokenProperty = "Version";
+
     public void Configure(EntityTypeBuilder<SupplierQuotation> builder)
     {
         builder.ToTable("SupplierQuotations");
@@ -28,6 +30,10 @@ public sealed class SupplierQuotationConfiguration : IEntityTypeConfiguration<Su
         builder.Property(quotation => quotation.TokenExpiresAtUtc).IsRequired();
         builder.Property(quotation => quotation.CreatedAtUtc).IsRequired();
         builder.ComplexProperty(quotation => quotation.Terms, CommercialTermsConfiguration.Configure);
+        // PostgreSQL's xmin system column as concurrency token: two answers (or an answer and
+        // a link change) saved at the same time cannot both win; the second save fails whole,
+        // including the prices it would copy to the price map.
+        builder.Property<uint>(ConcurrencyTokenProperty).IsRowVersion();
         builder.Ignore(quotation => quotation.Status);
         builder.Ignore(quotation => quotation.IsRevoked);
         builder.HasIndex(quotation => quotation.TokenHash).IsUnique();

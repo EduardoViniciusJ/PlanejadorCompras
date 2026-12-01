@@ -69,6 +69,9 @@ namespace PlanejadorCompras.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ShoppingItemId");
@@ -201,6 +204,37 @@ namespace PlanejadorCompras.Infrastructure.Persistence.Migrations
                     b.HasIndex("PurchaseOrderId");
 
                     b.ToTable("PurchaseOrderItems", (string)null);
+                });
+
+            modelBuilder.Entity("PlanejadorCompras.Domain.Entities.QuotationEmailUsage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<int>("SentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Day", "Recipient")
+                        .IsUnique();
+
+                    b.ToTable("QuotationEmailUsages", (string)null);
                 });
 
             modelBuilder.Entity("PlanejadorCompras.Domain.Entities.QuotationRequest", b =>
@@ -679,6 +713,12 @@ namespace PlanejadorCompras.Infrastructure.Persistence.Migrations
                         .HasColumnType("character(64)")
                         .IsFixedLength();
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<DateTime?>("ViewedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -859,6 +899,15 @@ namespace PlanejadorCompras.Infrastructure.Persistence.Migrations
                     b.HasOne("PlanejadorCompras.Domain.Entities.PurchaseOrder", null)
                         .WithMany("Items")
                         .HasForeignKey("PurchaseOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PlanejadorCompras.Domain.Entities.QuotationEmailUsage", b =>
+                {
+                    b.HasOne("PlanejadorCompras.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
