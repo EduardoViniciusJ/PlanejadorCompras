@@ -11,12 +11,24 @@ public sealed record SentEmail(string To, string Subject, string Body);
 public sealed partial class CapturingEmailService : IEmailService
 {
     private readonly ConcurrentQueue<SentEmail> _sent = new();
+    private readonly ConcurrentDictionary<string, bool> _failingAddresses = new(StringComparer.OrdinalIgnoreCase);
 
     public Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default)
     {
+        if (_failingAddresses.ContainsKey(to))
+        {
+            throw new HttpRequestException("The e-mail provider is unavailable (test double).");
+        }
+
         _sent.Enqueue(new SentEmail(to, subject, body));
         return Task.CompletedTask;
     }
+
+    /// <summary>Makes every e-mail to this address fail, as if the provider were down.</summary>
+    public void FailDeliveriesTo(string email) => _failingAddresses[email] = true;
+
+    /// <summary>Lets e-mails to this address go through again.</summary>
+    public void RestoreDeliveriesTo(string email) => _failingAddresses.TryRemove(email, out _);
 
     public IReadOnlyList<SentEmail> SentTo(string email) =>
         _sent.Where(message => string.Equals(message.To, email, StringComparison.OrdinalIgnoreCase)).ToList();

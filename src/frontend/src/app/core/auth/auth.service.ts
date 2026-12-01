@@ -8,6 +8,7 @@ import {
   AuthMessageResponseDto,
   EmailPasswordRequestDto,
   ForgotPasswordRequestDto,
+  ResendConfirmationRequestDto,
   ResetPasswordRequestDto,
   TokenRequestDto,
 } from './dtos/email-auth.dto';
@@ -43,6 +44,15 @@ export class AuthService {
   confirmEmail(token: string): Observable<AuthMessageResponseDto> {
     const request: TokenRequestDto = { token };
     return this.http.post<AuthMessageResponseDto>(buildApiUrl('/api/auth/confirm-email'), request);
+  }
+
+  /** Pede um novo link de confirmação. A resposta é a mesma exista ou não a conta. */
+  resendConfirmation(email: string): Observable<AuthMessageResponseDto> {
+    const request: ResendConfirmationRequestDto = { email };
+    return this.http.post<AuthMessageResponseDto>(
+      buildApiUrl('/api/auth/resend-confirmation'),
+      request,
+    );
   }
 
   forgotPassword(email: string): Observable<AuthMessageResponseDto> {

@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using PlanejadorCompras.Application.Exceptions;
 using PlanejadorCompras.Domain.Repositories;
 
 namespace PlanejadorCompras.Infrastructure.Persistence;
@@ -8,7 +10,19 @@ public sealed class UnitOfWork(PlanejadorComprasDbContext dbContext) : IUnitOfWo
 
     public async Task CommitAsync(CancellationToken cancellationToken = default)
     {
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new ConcurrencyConflictException(exception);
+        }
+    }
+
+    public void DiscardChanges()
+    {
+        _dbContext.ChangeTracker.Clear();
     }
 
     public void Dispose()

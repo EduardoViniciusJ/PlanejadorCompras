@@ -7,6 +7,10 @@ export interface ForgotPasswordRequestDto {
   readonly email: string;
 }
 
+export interface ResendConfirmationRequestDto {
+  readonly email: string;
+}
+
 export interface TokenRequestDto {
   readonly token: string;
 }

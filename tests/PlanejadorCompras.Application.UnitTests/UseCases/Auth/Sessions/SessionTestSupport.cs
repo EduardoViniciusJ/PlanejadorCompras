@@ -32,6 +32,19 @@ public sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
 
     public void RegisterUser(User user) => _users[user.Id] = user;
 
+    public void Remove(RefreshToken token) => _tokens.Remove(token);
+
+    /// <summary>
+    /// Puts a token back to "never rotated", as if the in-memory change of a failed commit had been
+    /// thrown away (EF's change tracker does this for real).
+    /// </summary>
+    public void ResetRotation(RefreshToken token)
+    {
+        typeof(RefreshToken).GetProperty(nameof(RefreshToken.RevokedAt))!.SetValue(token, null);
+        typeof(RefreshToken).GetProperty(nameof(RefreshToken.RevocationReason))!.SetValue(token, null);
+        typeof(RefreshToken).GetProperty(nameof(RefreshToken.ReplacedByTokenId))!.SetValue(token, null);
+    }
+
     public Task AddAsync(RefreshToken refreshToken, CancellationToken cancellationToken = default)
     {
         AttachUser(refreshToken);
@@ -41,6 +54,9 @@ public sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
 
     public Task<RefreshToken?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default) =>
         Task.FromResult(_tokens.SingleOrDefault(token => token.TokenHash == tokenHash));
+
+    public Task<RefreshToken?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_tokens.SingleOrDefault(token => token.Id == id));
 
     public Task<bool> IsSessionActiveAsync(Guid sessionId, DateTime nowUtc, CancellationToken cancellationToken = default) =>
         Task.FromResult(_tokens.Any(token =>
@@ -74,10 +90,16 @@ public sealed class InMemoryRefreshTokenRepository : IRefreshTokenRepository
         return Task.CompletedTask;
     }
 
-    public Task RemoveExpiredForUserAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    public Task<int> RemoveStaleAsync(Guid? userId, DateTime nowUtc, CancellationToken cancellationToken = default)
     {
-        _tokens.RemoveAll(token => token.UserId == userId && token.ExpiresAt <= nowUtc);
-        return Task.CompletedTask;
+        var liveSessions = _tokens
+            .Where(token => token.IsActive(nowUtc))
+            .Select(token => token.SessionId)
+            .ToHashSet();
+        var removed = _tokens.RemoveAll(token =>
+            (userId is null || token.UserId == userId)
+            && (token.ExpiresAt <= nowUtc || (token.IsRevoked && !liveSessions.Contains(token.SessionId))));
+        return Task.FromResult(removed);
     }
 
     // EF loads the User navigation; the fake wires it by reflection because the setter is private.

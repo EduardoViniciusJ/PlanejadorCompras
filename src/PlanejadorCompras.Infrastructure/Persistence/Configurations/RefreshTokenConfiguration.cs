@@ -7,6 +7,8 @@ namespace PlanejadorCompras.Infrastructure.Persistence.Configurations;
 
 public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
 {
+    internal const string VersionPropertyName = "Version";
+
     public void Configure(EntityTypeBuilder<RefreshToken> builder)
     {
         builder.ToTable("RefreshTokens");
@@ -32,6 +34,12 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
             .HasMaxLength(30);
 
         builder.Ignore(token => token.IsRevoked);
+
+        // Row version on PostgreSQL's system column xmin (no real column is created). Two refreshes
+        // that read the same token at the same time can no longer both rotate it: the second
+        // commit fails and the use case answers it with the first one's successor.
+        builder.Property<uint>(VersionPropertyName)
+            .IsRowVersion();
 
         builder.HasOne(token => token.User)
             .WithMany()

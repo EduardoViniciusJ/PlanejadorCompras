@@ -38,7 +38,7 @@ public sealed class AuthSessionService
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
-        await _refreshTokenRepository.RemoveExpiredForUserAsync(user.Id, now, cancellationToken);
+        await _refreshTokenRepository.RemoveStaleAsync(user.Id, now, cancellationToken);
 
         var (refreshToken, rawRefreshToken) = RefreshToken.StartSession(
             user.Id,
@@ -66,7 +66,18 @@ public sealed class AuthSessionService
         return BuildSession(current.User.Email, successor, rawRefreshToken);
     }
 
-    private AuthSessionDto BuildSession(string email, RefreshToken refreshToken, string rawRefreshToken)
+    /// <summary>
+    /// Answers a concurrent refresh with the successor that was already issued: a fresh access
+    /// token for the same session and no new refresh token, so the session keeps a single chain.
+    /// </summary>
+    public AuthSessionDto ResumeWithSuccessor(RefreshToken successor)
+    {
+        ArgumentNullException.ThrowIfNull(successor);
+
+        return BuildSession(successor.User.Email, successor, rawRefreshToken: null);
+    }
+
+    private AuthSessionDto BuildSession(string email, RefreshToken refreshToken, string? rawRefreshToken)
     {
         var accessToken = _jwtTokenService.GenerateAccessToken(
             new GenerateAccessTokenRequestDto(

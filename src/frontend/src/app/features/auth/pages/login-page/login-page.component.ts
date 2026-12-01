@@ -12,7 +12,11 @@ import { finalize } from 'rxjs';
 
 import { environment } from '../../../../../environments/environment';
 import { AuthService } from '../../../../core/auth/auth.service';
-import { GoogleIdentityService } from '../../../../core/auth/google/google-identity.service';
+import {
+  GoogleIdentityService,
+  GoogleLoginCancelledError,
+} from '../../../../core/auth/google/google-identity.service';
+import { safeReturnUrl } from '../../../../core/auth/return-url';
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { BrandMarkComponent } from '../../../../shared/ui/brand-mark/brand-mark.component';
 
@@ -20,6 +24,7 @@ type AuthPageMode = 'confirm-email' | 'forgot-password' | 'login' | 'register' |
 
 interface ApiProblemDetails {
   readonly detail?: string;
+  readonly errorCode?: string;
   readonly errors?: Readonly<Record<string, readonly string[]>>;
   readonly title?: string;
 }
@@ -54,6 +59,9 @@ export class LoginPageComponent implements OnInit {
   protected readonly isPasswordVisible = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly successMessage = signal<string | null>(null);
+  /** E-mail de uma conta que ainda precisa ser confirmada: mostra a opção de reenviar o link. */
+  protected readonly pendingConfirmationEmail = signal<string | null>(null);
+  protected readonly isResendingConfirmation = signal(false);
 
   protected readonly credentialsForm = this.formBuilder.group({
     email: ['', [Validators.required, Validators.email]],
@@ -132,6 +140,7 @@ export class LoginPageComponent implements OnInit {
         .subscribe({
           next: ({ message }) => {
             this.successMessage.set(message);
+            this.pendingConfirmationEmail.set(request.email);
             this.credentialsForm.reset();
           },
           error: (error: HttpErrorResponse) => this.handleError(error),
@@ -147,6 +156,30 @@ export class LoginPageComponent implements OnInit {
       )
       .subscribe({
         next: () => void this.router.navigateByUrl(this.safeReturnUrl()),
+        error: (error: HttpErrorResponse) => {
+          this.handleError(error);
+          if ((error.error as ApiProblemDetails | null)?.errorCode === 'email_not_confirmed') {
+            this.pendingConfirmationEmail.set(request.email);
+          }
+        },
+      });
+  }
+
+  /** A resposta da API é sempre a mesma, exista ou não a conta: só repassa a mensagem. */
+  protected resendConfirmation(email: string): void {
+    if (this.isResendingConfirmation()) return;
+
+    this.errorMessage.set(null);
+    this.successMessage.set(null);
+    this.isResendingConfirmation.set(true);
+    this.authService
+      .resendConfirmation(email)
+      .pipe(
+        finalize(() => this.isResendingConfirmation.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: ({ message }) => this.successMessage.set(message),
         error: (error: HttpErrorResponse) => this.handleError(error),
       });
   }
@@ -210,8 +243,11 @@ export class LoginPageComponent implements OnInit {
     let authorizationCode: string;
     try {
       authorizationCode = await this.googleIdentityService.requestAuthorizationCode();
-    } catch {
-      this.errorMessage.set(GOOGLE_LOGIN_ERROR_MESSAGE);
+    } catch (error: unknown) {
+      // Fechar a janela do Google é desistir, não erro: o botão volta a funcionar em silêncio.
+      if (!(error instanceof GoogleLoginCancelledError)) {
+        this.errorMessage.set(GOOGLE_LOGIN_ERROR_MESSAGE);
+      }
       return;
     }
 
@@ -269,12 +305,12 @@ export class LoginPageComponent implements OnInit {
   private beginRequest(): void {
     this.errorMessage.set(null);
     this.successMessage.set(null);
+    this.pendingConfirmationEmail.set(null);
     this.isLoading.set(true);
   }
 
   private safeReturnUrl(): string {
-    const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
-    return returnUrl?.startsWith('/app') ? returnUrl : '/app';
+    return safeReturnUrl(this.route.snapshot.queryParamMap.get('returnUrl'));
   }
 
   private handleError(error: HttpErrorResponse): void {

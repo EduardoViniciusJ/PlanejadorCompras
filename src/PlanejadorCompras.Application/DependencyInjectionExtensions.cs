@@ -36,7 +36,9 @@ public static class DependencyInjectionExtensions
         // Auth
         services.AddScoped<GoogleLoginUseCase>();
         services.AddScoped<GoogleAuthorizationCodeLoginUseCase>();
+        services.AddScoped<EmailConfirmationSender>();
         services.AddScoped<RegisterUseCase>();
+        services.AddScoped<ResendEmailConfirmationUseCase>();
         services.AddScoped<ConfirmEmailUseCase>();
         services.AddScoped<LoginUseCase>();
         services.AddScoped<ForgotPasswordUseCase>();

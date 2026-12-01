@@ -1,3 +1,4 @@
+using PlanejadorCompras.API.BackgroundServices;
 using PlanejadorCompras.API.Configuration;
 using PlanejadorCompras.API.Extensions;
 using PlanejadorCompras.API.Security;
@@ -21,6 +22,7 @@ builder.Services.AddApiCors(builder.Configuration);
 builder.Services.AddApiAuthentication(builder.Configuration);
 builder.Services.AddApiRateLimiting();
 builder.Services.AddApiProxySupport(builder.Configuration);
+builder.Services.AddHostedService<RefreshTokenCleanupService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

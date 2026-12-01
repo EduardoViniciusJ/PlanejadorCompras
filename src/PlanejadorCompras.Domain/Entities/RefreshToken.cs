@@ -45,6 +45,12 @@ public sealed class RefreshToken
     public DateTime? RevokedAt { get; private set; }
     public RefreshTokenRevocationReason? RevocationReason { get; private set; }
 
+    /// <summary>
+    /// The token issued when this one was rotated. A concurrent refresh inside the reuse leeway is
+    /// answered with this same successor instead of forking the session into a second chain.
+    /// </summary>
+    public Guid? ReplacedByTokenId { get; private set; }
+
     public User User { get; private set; } = null!;
 
     public bool IsRevoked => RevokedAt is not null;
@@ -63,10 +69,21 @@ public sealed class RefreshToken
     /// <summary>Revokes this token as rotated and returns its successor in the same session.</summary>
     public (RefreshToken Token, string RawToken) Rotate(DateTime nowUtc, TimeSpan lifetime)
     {
+        if (IsRevoked)
+        {
+            throw new InvalidOperationException("A revoked refresh token cannot be rotated.");
+        }
+
         Revoke(RefreshTokenRevocationReason.Rotated, nowUtc);
 
-        return Issue(UserId, SessionId, DisplayName, nowUtc, lifetime);
+        var successor = Issue(UserId, SessionId, DisplayName, nowUtc, lifetime);
+        ReplacedByTokenId = successor.Token.Id;
+
+        return successor;
     }
+
+    /// <summary>True while the token can still be exchanged: neither revoked nor expired.</summary>
+    public bool IsActive(DateTime nowUtc) => !IsRevoked && !IsExpired(nowUtc);
 
     public bool IsExpired(DateTime nowUtc) => nowUtc >= ExpiresAt;
 

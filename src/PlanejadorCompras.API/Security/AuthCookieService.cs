@@ -12,6 +12,13 @@ internal sealed class AuthCookieService : IAuthCookieService
             session.AccessToken,
             CreateCookieOptions(context, "/", session.AccessTokenExpiresAtUtc));
 
+        // No refresh token means the browser already holds the current one: overwriting it here
+        // could replace the successor with an older value if the responses arrive out of order.
+        if (session.RefreshToken is null)
+        {
+            return;
+        }
+
         context.Response.Cookies.Append(
             AuthenticationConstants.RefreshTokenCookieName,
             session.RefreshToken,
