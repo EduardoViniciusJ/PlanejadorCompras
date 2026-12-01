@@ -58,13 +58,12 @@ public sealed class CreateQuotationRequestUseCase(
         if (request.SendEmail && !emailSender.IsAvailable)
         {
             throw new BadRequestException(
-                "O envio por e-mail nao esta configurado neste ambiente.",
+                "O envio por e-mail não está configurado neste ambiente.",
                 "email_delivery_unavailable");
         }
 
-        var buyerName = string.IsNullOrWhiteSpace(currentUser.Name)
-            ? currentUser.Email
-            : currentUser.Name;
+        // The name goes to the suppliers (page, e-mail and PDF): never the e-mail address.
+        var buyerName = BuyerDisplayName.For(currentUser.Name);
         var entity = QuotationRequestEntity.Create(
             currentUser.UserId,
             shoppingListId,
@@ -150,7 +149,7 @@ public sealed class CreateQuotationRequestUseCase(
         if (supplierIds.Count > SupplierQuotationRules.MaximumSuppliersPerRequest)
         {
             throw new BadRequestException(
-                "A solicitacao aceita no maximo "
+                "A solicitação aceita no máximo "
                 + $"{SupplierQuotationRules.MaximumSuppliersPerRequest} fornecedores.",
                 "quotation_request_too_many_suppliers");
         }

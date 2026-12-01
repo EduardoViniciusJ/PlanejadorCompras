@@ -39,6 +39,8 @@ public sealed class PlanejadorComprasDbContext(DbContextOptions<PlanejadorCompra
 
     public DbSet<AiUsage> AiUsages => Set<AiUsage>();
 
+    public DbSet<QuotationEmailUsage> QuotationEmailUsages => Set<QuotationEmailUsage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasPostgresExtension("citext");

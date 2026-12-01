@@ -9,15 +9,18 @@ namespace PlanejadorCompras.Application.UseCases.QuotationRequest;
 /// <summary>
 /// Sends the quotation request to a supplier by e-mail, with the public link.
 /// A failure never breaks the caller: the outcome is returned as a delivery code.
+/// Every e-mail goes through the daily quota of the owner of the request.
 /// </summary>
 public sealed class SupplierQuotationEmailSender(
     IEmailAvailability emailAvailability,
-    Lazy<IEmailService> emailService)
+    Lazy<IEmailService> emailService,
+    QuotationEmailQuota quota)
 {
     public const string Sent = "sent";
     public const string Failed = "failed";
     public const string NoAddress = "no_address";
     public const string Unavailable = "unavailable";
+    public const string LimitReached = "limit_reached";
 
     private static readonly CultureInfo Brazilian = CultureInfo.GetCultureInfo("pt-BR");
 
@@ -40,6 +43,16 @@ public sealed class SupplierQuotationEmailSender(
             return NoAddress;
         }
 
+        var reservation = await quota.TryReserveAsync(
+            request.UserId,
+            quotation.SupplierEmail,
+            utcNow,
+            cancellationToken);
+        if (reservation is null)
+        {
+            return LimitReached;
+        }
+
         try
         {
             await emailService.Value.SendEmailAsync(
@@ -50,10 +63,13 @@ public sealed class SupplierQuotationEmailSender(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            await quota.ReleaseAsync(reservation);
             throw;
         }
         catch (Exception)
         {
+            // Nothing was delivered: the unit goes back to the quota.
+            await quota.ReleaseAsync(reservation);
             return Failed;
         }
 
@@ -62,7 +78,7 @@ public sealed class SupplierQuotationEmailSender(
     }
 
     internal static string BuildSubject(QuotationRequestEntity request) =>
-        SingleLine($"Solicitação de cotação {request.Code} - {request.BuyerName}");
+        SingleLine($"Solicitação de cotação {request.Code} - {BuyerDisplayName.For(request.BuyerName)}");
 
     internal static string BuildBody(
         QuotationRequestEntity request,
@@ -76,7 +92,7 @@ public sealed class SupplierQuotationEmailSender(
 
         return
             $"<p>Olá, {WebUtility.HtmlEncode(quotation.SupplierName)}.</p>"
-            + $"<p>{WebUtility.HtmlEncode(request.BuyerName)} enviou a solicitação de cotação "
+            + $"<p>{WebUtility.HtmlEncode(BuyerDisplayName.For(request.BuyerName))} enviou a solicitação de cotação "
             + $"<strong>{WebUtility.HtmlEncode(request.Code)}</strong> "
             + $"({WebUtility.HtmlEncode(request.ShoppingListName)}), com {request.Items.Count} "
             + (request.Items.Count == 1 ? "item" : "itens") + ".</p>"

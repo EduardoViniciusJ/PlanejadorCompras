@@ -1,3 +1,5 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using PlanejadorCompras.API.ErrorHandling;
@@ -38,9 +40,11 @@ internal static class ApiRateLimitingConfiguration
                 CreateFixedWindowPartition(httpContext, 30, TimeSpan.FromMinutes(1)));
             options.AddPolicy(PublicQuotationWritePolicy, httpContext =>
                 CreateFixedWindowPartition(httpContext, 10, TimeSpan.FromMinutes(1)));
-            // Issuing requests and links can send e-mail to addresses chosen by the user.
+            // Issuing requests and links can send e-mail to addresses chosen by the user. Counted
+            // per account, so changing networks does not reset it and colleagues behind the same
+            // address do not share it. The daily e-mail quota is enforced in the database.
             options.AddPolicy(QuotationDeliveryPolicy, httpContext =>
-                CreateFixedWindowPartition(httpContext, 20, TimeSpan.FromMinutes(10)));
+                CreateUserFixedWindowPartition(httpContext, 20, TimeSpan.FromMinutes(10)));
             // Burst protection for calls that cost money; the monthly limit per user is
             // enforced separately, in the database.
             options.AddPolicy(AiPolicy, httpContext =>
@@ -65,6 +69,37 @@ internal static class ApiRateLimitingConfiguration
                 QueueLimit = 0,
                 Window = window
             });
+
+    /// <summary>
+    /// Partition by signed-in user, falling back to the client address. Requires the rate
+    /// limiter to run after authentication (see ApiApplicationPipeline).
+    /// </summary>
+    private static RateLimitPartition<string> CreateUserFixedWindowPartition(
+        HttpContext context,
+        int permitLimit,
+        TimeSpan window) =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            GetUserPartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                AutoReplenishment = true,
+                PermitLimit = permitLimit,
+                QueueLimit = 0,
+                Window = window
+            });
+
+    internal static string GetUserPartitionKey(HttpContext context)
+    {
+        var user = context.User;
+        var userId = user.Identity?.IsAuthenticated == true
+            ? user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
+                ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            : null;
+
+        return string.IsNullOrWhiteSpace(userId)
+            ? "ip:" + GetClientPartitionKey(context)
+            : "user:" + userId;
+    }
 
     private static string GetClientPartitionKey(HttpContext context) =>
         context.Connection.RemoteIpAddress?.ToString()

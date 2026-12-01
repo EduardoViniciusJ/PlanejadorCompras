@@ -106,6 +106,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<GetQuotationRequestsUseCase>();
         services.AddScoped<GetQuotationRequestByIdUseCase>();
         services.AddScoped<ExportSavedQuotationRequestPdfUseCase>();
+        services.AddScoped<QuotationEmailQuota>();
         services.AddScoped<SupplierQuotationEmailSender>();
         services.AddScoped<RotateSupplierQuotationLinkUseCase>();
         services.AddScoped<RevokeSupplierQuotationLinkUseCase>();

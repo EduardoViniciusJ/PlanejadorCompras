@@ -24,9 +24,10 @@ internal static class ApiApplicationPipeline
         app.UseHttpsRedirection();
         app.UseApiSecurityHeaders();
         app.UseCors(ApiCorsConfiguration.FrontendPolicy);
-        app.UseRateLimiter();
         app.UseCookieRequestProtection();
         app.UseAuthentication();
+        // After authentication, so that policies can be partitioned by user.
+        app.UseRateLimiter();
         app.UseAuthorization();
 
         return app;

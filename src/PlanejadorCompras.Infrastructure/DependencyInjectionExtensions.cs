@@ -145,6 +145,7 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<ILoginAttemptLimiter, InMemoryLoginAttemptLimiter>();
         services.AddScoped<IEmailService, ResendEmailService>();
         services.AddSingleton<IEmailAvailability, ConfiguredEmailAvailability>();
+        services.AddScoped<IQuotationEmailUsageStore, QuotationEmailUsageStore>();
         // ResendEmailService throws while being built when the key is missing, so flows that
         // can work without e-mail resolve it only when they are really going to send.
         services.AddScoped(provider =>

@@ -6,6 +6,7 @@ using PlanejadorCompras.Domain.Entities;
 using PlanejadorCompras.Domain.Repositories;
 using PlanejadorCompras.Domain.Repositories.QuotationRequest;
 using PlanejadorCompras.Domain.Repositories.Supplier;
+using PlanejadorCompras.Domain.Rules;
 using QuotationRequestEntity = PlanejadorCompras.Domain.Entities.QuotationRequest;
 
 namespace PlanejadorCompras.Application.UseCases.QuotationRequest;
@@ -44,24 +45,27 @@ public sealed class RotateSupplierQuotationLinkUseCase(
             quotation.UpdateContact(supplier.Contact?.Email, supplier.Contact?.Phone);
         }
 
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         if (request.SendEmail)
         {
             if (!emailSender.IsAvailable)
             {
                 throw new BadRequestException(
-                    "O envio por e-mail nao esta configurado neste ambiente.",
+                    "O envio por e-mail não está configurado neste ambiente.",
                     "email_delivery_unavailable");
             }
 
             if (string.IsNullOrWhiteSpace(quotation.SupplierEmail))
             {
                 throw new BadRequestException(
-                    "O fornecedor nao tem e-mail cadastrado.",
+                    "O fornecedor não tem e-mail cadastrado.",
                     "supplier_without_email");
             }
+
+            // Checked before rotating: the link e-mailed a moment ago keeps working.
+            EnsureNoRecentEmail(quotation, nowUtc);
         }
 
-        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         var (token, hash) = QuotationLinkToken.Create();
         quotation.RotateToken(hash, quotationRequest.CalculateLinkExpiration(nowUtc), nowUtc);
         await unitOfWork.CommitAsync(cancellationToken);
@@ -83,6 +87,28 @@ public sealed class RotateSupplierQuotationLinkUseCase(
         }
 
         return QuotationRequestResponseMapper.ToSupplier(quotation, nowUtc, linkUrl, emailDelivery);
+    }
+
+    /// <summary>
+    /// Renewing the link with e-mail repeatedly would send the same supplier one message per
+    /// click: a new e-mail only goes out after a pause since the last one.
+    /// </summary>
+    private static void EnsureNoRecentEmail(SupplierQuotation quotation, DateTime nowUtc)
+    {
+        if (quotation.EmailSentAtUtc is not { } sentAt)
+        {
+            return;
+        }
+
+        var wait = sentAt + QuotationEmailRules.ResendCooldown - nowUtc;
+        if (wait > TimeSpan.Zero)
+        {
+            throw new TooManyRequestsException(
+                "Um e-mail com o link foi enviado a este fornecedor há poucos minutos. "
+                + "Aguarde um pouco antes de enviar de novo ou copie o link.",
+                "supplier_email_sent_recently",
+                wait);
+        }
     }
 }
 
