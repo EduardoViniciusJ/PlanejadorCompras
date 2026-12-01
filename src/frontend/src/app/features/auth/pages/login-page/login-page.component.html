@@ -355,6 +355,22 @@
           <span>{{ errorMessage() }}</span>
         </div>
       }
+      @if (pendingConfirmationEmail(); as email) {
+        <div class="mt-4 text-center text-sm" data-testid="resend-confirmation">
+          <p class="text-base-content/70">Não recebeu o e-mail de confirmação?</p>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm mt-1"
+            [disabled]="isResendingConfirmation()"
+            (click)="resendConfirmation(email)"
+          >
+            @if (isResendingConfirmation()) {
+              <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
+            }
+            Reenviar e-mail de confirmação
+          </button>
+        </div>
+      }
       </div>
     </div>
   </main>
