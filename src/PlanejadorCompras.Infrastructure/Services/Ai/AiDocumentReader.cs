@@ -16,6 +16,12 @@ public sealed class AiDocumentReader : IAiDocumentReader
     {
         text = string.Empty;
 
+        // Checked before the workbook library expands anything: see SpreadsheetArchiveInspector.
+        if (!SpreadsheetArchiveInspector.IsWithinLimits(content))
+        {
+            return false;
+        }
+
         try
         {
             using var stream = new MemoryStream(content, writable: false);

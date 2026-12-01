@@ -93,9 +93,9 @@ public sealed class AnthropicAiClient : IAiClient
         }
         catch (Exception exception) when (exception is AnthropicException or HttpRequestException or OperationCanceledException or IOException)
         {
-            // Timeouts and network failures.
+            // Timeouts and network failures: the provider may have processed (and billed) the call.
             _logger.LogWarning("AI provider call did not complete ({ExceptionType}).", exception.GetType().Name);
-            throw AiProviderException.Unavailable(exception);
+            throw AiProviderException.Interrupted(exception);
         }
 
         _logger.LogInformation(

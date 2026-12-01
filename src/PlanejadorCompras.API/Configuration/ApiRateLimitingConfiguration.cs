@@ -1,5 +1,4 @@
 using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using PlanejadorCompras.API.ErrorHandling;
@@ -44,11 +43,13 @@ internal static class ApiRateLimitingConfiguration
             // per account, so changing networks does not reset it and colleagues behind the same
             // address do not share it. The daily e-mail quota is enforced in the database.
             options.AddPolicy(QuotationDeliveryPolicy, httpContext =>
-                CreateUserFixedWindowPartition(httpContext, 20, TimeSpan.FromMinutes(10)));
+                CreateFixedWindowPartition(GetUserPartitionKey(httpContext), 20, TimeSpan.FromMinutes(10)));
             // Burst protection for calls that cost money; the monthly limit per user is
-            // enforced separately, in the database.
+            // enforced separately, in the database. Counted per account, not per address:
+            // colleagues behind the same office NAT (or a proxy that is not trusted) must not
+            // share one budget, and one person cannot get more by changing networks.
             options.AddPolicy(AiPolicy, httpContext =>
-                CreateFixedWindowPartition(httpContext, 20, TimeSpan.FromMinutes(1)));
+                CreateFixedWindowPartition(GetUserPartitionKey(httpContext), 20, TimeSpan.FromMinutes(1)));
             options.AddPolicy(RefreshPolicy, httpContext =>
                 CreateFixedWindowPartition(httpContext, 120, TimeSpan.FromMinutes(1)));
         });
@@ -60,8 +61,14 @@ internal static class ApiRateLimitingConfiguration
         HttpContext context,
         int permitLimit,
         TimeSpan window) =>
+        CreateFixedWindowPartition(GetClientPartitionKey(context), permitLimit, window);
+
+    private static RateLimitPartition<string> CreateFixedWindowPartition(
+        string partitionKey,
+        int permitLimit,
+        TimeSpan window) =>
         RateLimitPartition.GetFixedWindowLimiter(
-            GetClientPartitionKey(context),
+            partitionKey,
             _ => new FixedWindowRateLimiterOptions
             {
                 AutoReplenishment = true,
@@ -71,38 +78,27 @@ internal static class ApiRateLimitingConfiguration
             });
 
     /// <summary>
-    /// Partition by signed-in user, falling back to the client address. Requires the rate
-    /// limiter to run after authentication (see ApiApplicationPipeline).
+    /// The authenticated account (the rate limiter runs after authentication). Falls back to the
+    /// client address only if an anonymous request ever reaches a per-user policy.
     /// </summary>
-    private static RateLimitPartition<string> CreateUserFixedWindowPartition(
-        HttpContext context,
-        int permitLimit,
-        TimeSpan window) =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            GetUserPartitionKey(context),
-            _ => new FixedWindowRateLimiterOptions
-            {
-                AutoReplenishment = true,
-                PermitLimit = permitLimit,
-                QueueLimit = 0,
-                Window = window
-            });
-
     internal static string GetUserPartitionKey(HttpContext context)
     {
-        var user = context.User;
-        var userId = user.Identity?.IsAuthenticated == true
-            ? user.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
-                ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value
+        var userId = context.User.Identity?.IsAuthenticated == true
+            ? context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
             : null;
 
         return string.IsNullOrWhiteSpace(userId)
-            ? "ip:" + GetClientPartitionKey(context)
-            : "user:" + userId;
+            ? GetClientPartitionKey(context)
+            : $"user:{userId}";
     }
 
-    private static string GetClientPartitionKey(HttpContext context) =>
-        context.Connection.RemoteIpAddress?.ToString()
-        ?? context.Request.Headers.UserAgent.ToString()
-        ?? "unknown";
+    /// <summary>
+    /// The client address. Without one (never the case behind Kestrel, which always knows the
+    /// peer) every such request shares a single bucket: the User-Agent is chosen by the client,
+    /// so keying on it would hand out a fresh bucket for every made-up value.
+    /// </summary>
+    internal static string GetClientPartitionKey(HttpContext context) =>
+        context.Connection.RemoteIpAddress is { } address
+            ? $"ip:{address}"
+            : "ip:unknown";
 }

@@ -47,6 +47,9 @@ public sealed class ApiFixture : IAsyncLifetime
         // No leeway: a reused refresh token is always treated as reuse, which keeps the tests
         // deterministic. The leeway itself is covered by unit tests with a controlled clock.
         Environment.SetEnvironmentVariable("Authentication__RefreshToken__ReuseLeewaySeconds", "0");
+        // The periodic cleanup would delete revoked tokens that some tests still inspect; the tests
+        // that cover it call RefreshTokenCleanupService.RunOnceAsync themselves.
+        Environment.SetEnvironmentVariable("Authentication__RefreshToken__CleanupIntervalMinutes", "0");
 
         await using (var context = CreateDbContext(ConnectionString))
         {

@@ -58,15 +58,7 @@ public static class DependencyInjectionExtensions
 
     private static void AddSessionSettings(IServiceCollection services, IConfiguration configuration)
     {
-        var defaults = SessionSettings.Default;
-        var lifetime = int.TryParse(configuration["Authentication:RefreshToken:ExpiresInDays"], out var days) && days > 0
-            ? TimeSpan.FromDays(days)
-            : defaults.RefreshTokenLifetime;
-        var leeway = int.TryParse(configuration["Authentication:RefreshToken:ReuseLeewaySeconds"], out var seconds) && seconds >= 0
-            ? TimeSpan.FromSeconds(seconds)
-            : defaults.RefreshTokenReuseLeeway;
-
-        services.AddSingleton(new SessionSettings(lifetime, leeway));
+        services.AddSingleton(SessionSettingsFactory.Create(configuration));
     }
 
     private static void AddRepositories(IServiceCollection services)

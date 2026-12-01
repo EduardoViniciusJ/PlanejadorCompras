@@ -26,6 +26,13 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
             .FirstOrDefaultAsync(token => token.TokenHash == tokenHash, cancellationToken);
     }
 
+    public async Task<RefreshToken?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.RefreshTokens
+            .Include(token => token.User)
+            .FirstOrDefaultAsync(token => token.Id == id, cancellationToken);
+    }
+
     public async Task<bool> IsSessionActiveAsync(
         Guid sessionId,
         DateTime nowUtc,
@@ -72,13 +79,26 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
         }
     }
 
-    public async Task RemoveExpiredForUserAsync(
-        Guid userId,
+    public async Task<int> RemoveStaleAsync(
+        Guid? userId,
         DateTime nowUtc,
         CancellationToken cancellationToken = default)
     {
-        await _context.RefreshTokens
-            .Where(token => token.UserId == userId && token.ExpiresAt <= nowUtc)
+        var tokens = _context.RefreshTokens.AsQueryable();
+
+        if (userId is { } ownerId)
+        {
+            tokens = tokens.Where(token => token.UserId == ownerId);
+        }
+
+        return await tokens
+            .Where(token =>
+                token.ExpiresAt <= nowUtc
+                || (token.RevokedAt != null
+                    && !_context.RefreshTokens.Any(other =>
+                        other.SessionId == token.SessionId
+                        && other.RevokedAt == null
+                        && other.ExpiresAt > nowUtc)))
             .ExecuteDeleteAsync(cancellationToken);
     }
 }

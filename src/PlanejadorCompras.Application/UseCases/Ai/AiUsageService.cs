@@ -39,16 +39,21 @@ public sealed class AiUsageService(
             limit,
             Math.Max(limit - used, 0),
             period.AddMonths(1),
-            settings.MaxFileBytes,
+            settings.EffectiveMaxFileBytes,
             settings.MaxInputCharacters);
     }
 
     /// <summary>
     /// Runs one provider call under the monthly limit. The quota unit is reserved first, so
-    /// concurrent requests cannot go over the limit, and released if the provider call fails.
-    /// A call the provider answered counts even when the answer turns out unusable, because
-    /// it was billed.
+    /// concurrent requests cannot go over the limit. It is given back only when the provider
+    /// answered with an error, which is not billed. Every other outcome counts: an answer
+    /// (even an unusable one), a timeout or a network failure.
     /// </summary>
+    /// <param name="cancellationToken">
+    /// Only cancels the reservation. Once reserved, the provider call runs under the server's
+    /// own deadline (<see cref="AiSettings.ProviderCallTimeout"/>), not the caller's token: a
+    /// client that disconnects mid-call would otherwise get the use back for a billed call.
+    /// </param>
     public async Task<string> CompleteJsonAsync(AiJsonRequest request, CancellationToken cancellationToken = default)
     {
         EnsureEnabled();
@@ -62,19 +67,20 @@ public sealed class AiUsageService(
             throw new AiUsageLimitExceededException(limit, period.AddMonths(1));
         }
 
+        using var deadline = new CancellationTokenSource(settings.ProviderCallTimeout);
+
         try
         {
-            return await aiClient.CompleteJsonAsync(request, cancellationToken);
+            return await aiClient.CompleteJsonAsync(request, deadline.Token);
         }
-        catch (AiUnusableResponseException)
+        catch (AiProviderException exception) when (!exception.MayHaveBeenBilled)
         {
-            throw;
-        }
-        catch
-        {
-            // The request may already be cancelled; the release must still happen.
             await usageStore.ReleaseAsync(userId, period, CancellationToken.None);
             throw;
+        }
+        catch (OperationCanceledException exception) when (deadline.IsCancellationRequested)
+        {
+            throw AiProviderException.Interrupted(exception);
         }
     }
 

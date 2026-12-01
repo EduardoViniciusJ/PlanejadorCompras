@@ -26,9 +26,10 @@ internal static class ApiApplicationPipeline
         app.UseCors(ApiCorsConfiguration.FrontendPolicy);
         app.UseCookieRequestProtection();
         app.UseAuthentication();
-        // After authentication, so that policies can be partitioned by user.
-        app.UseRateLimiter();
         app.UseAuthorization();
+        // After authentication, so per-user policies (AI) can see who is calling. Anonymous
+        // routes (login, e-mail, refresh) are still limited per client address.
+        app.UseRateLimiter();
 
         return app;
     }

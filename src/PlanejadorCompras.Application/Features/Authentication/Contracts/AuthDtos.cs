@@ -34,6 +34,14 @@ public sealed record ForgotPasswordRequestDto
     public string Email { get; init; }
 }
 
+public sealed record ResendEmailConfirmationRequestDto
+{
+    public ResendEmailConfirmationRequestDto(string email) => Email = email;
+
+    [Required, EmailAddress, StringLength(320)]
+    public string Email { get; init; }
+}
+
 public sealed record ResetPasswordRequestDto
 {
     public ResetPasswordRequestDto(string token, string newPassword) =>

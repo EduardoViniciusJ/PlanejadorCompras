@@ -1,5 +1,6 @@
 using System.Net;
 using PlanejadorCompras.Application.Exceptions;
+using PlanejadorCompras.Application.Features.Ai;
 using PlanejadorCompras.Application.Services.Interfaces;
 
 namespace PlanejadorCompras.Application.UnitTests.UseCases.Ai;
@@ -83,37 +84,98 @@ public sealed class AiUsageServiceTests
         Assert.Equal(0, client.Calls);
     }
 
-    [Fact]
-    public async Task CompleteJsonAsync_WhenProviderFails_DoesNotCountTheUse()
+    public static TheoryData<string> ErrorsTheProviderDoesNotBill => new() { "unavailable", "busy", "rejected" };
+
+    [Theory]
+    [MemberData(nameof(ErrorsTheProviderDoesNotBill))]
+    public async Task CompleteJsonAsync_WhenProviderAnswersWithAnError_DoesNotCountTheUse(string kind)
     {
-        var client = new FakeAiClient((_, _) => throw AiProviderException.Unavailable());
+        var error = kind switch
+        {
+            "unavailable" => AiProviderException.Unavailable(),
+            "busy" => AiProviderException.Busy(),
+            _ => AiProviderException.Rejected()
+        };
+        var client = new FakeAiClient((_, _) => throw error);
         var store = new InMemoryAiUsageStore();
         var service = AiTestSetup.UsageService(client, store);
 
         var exception = await Assert.ThrowsAsync<AiProviderException>(() => service.CompleteJsonAsync(Request));
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
+        Assert.False(exception.MayHaveBeenBilled);
         Assert.Equal(1, client.Calls);
         Assert.Equal(0, store.Used(AiTestSetup.UserId, AiTestSetup.Period));
         Assert.Equal(1, store.Releases);
     }
 
     [Fact]
-    public async Task CompleteJsonAsync_WhenRequestIsCancelled_DoesNotCountTheUse()
+    public async Task CompleteJsonAsync_WhenCallIsInterrupted_CountsTheUse()
     {
-        using var cancellation = new CancellationTokenSource();
-        var client = new FakeAiClient((_, token) =>
-        {
-            cancellation.Cancel();
-            token.ThrowIfCancellationRequested();
-            return Task.FromResult("{}");
-        });
+        // Timeout or network failure: the provider may have processed and billed the call.
+        var client = new FakeAiClient((_, _) => throw AiProviderException.Interrupted(new HttpRequestException()));
         var store = new InMemoryAiUsageStore();
         var service = AiTestSetup.UsageService(client, store);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.CompleteJsonAsync(Request, cancellation.Token));
+        var exception = await Assert.ThrowsAsync<AiProviderException>(() => service.CompleteJsonAsync(Request));
 
-        Assert.Equal(0, store.Used(AiTestSetup.UserId, AiTestSetup.Period));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
+        Assert.Equal("ai_unavailable", exception.ErrorCode);
+        Assert.Equal(1, store.Used(AiTestSetup.UserId, AiTestSetup.Period));
+        Assert.Equal(0, store.Releases);
+    }
+
+    [Fact]
+    public async Task CompleteJsonAsync_WhenClientDisconnectsMidCall_FinishesTheCallAndCountsTheUse()
+    {
+        // Audit A-N2: abandoning the request after the provider started used to give the use
+        // back, although the provider still billed it. Repeating that made the limit free.
+        using var client = new CancellationTokenSource();
+        var provider = new FakeAiClient((_, token) =>
+        {
+            client.Cancel();
+            token.ThrowIfCancellationRequested();
+            return Task.FromResult("{\"ok\":true}");
+        });
+        var store = new InMemoryAiUsageStore();
+        var service = AiTestSetup.UsageService(provider, store);
+
+        var json = await service.CompleteJsonAsync(Request, client.Token);
+
+        Assert.Equal("{\"ok\":true}", json);
+        Assert.Equal(1, store.Used(AiTestSetup.UserId, AiTestSetup.Period));
+        Assert.Equal(0, store.Releases);
+    }
+
+    [Fact]
+    public async Task CompleteJsonAsync_WhenTheServerDeadlinePasses_ReportsUnavailableAndCountsTheUse()
+    {
+        var provider = new FakeAiClient(async (_, token) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return "{}";
+        });
+        var store = new InMemoryAiUsageStore();
+        var settings = AiTestSetup.Settings() with { ProviderCallTimeout = TimeSpan.FromMilliseconds(50) };
+        var service = AiTestSetup.UsageService(provider, store, settings);
+
+        var exception = await Assert.ThrowsAsync<AiProviderException>(() => service.CompleteJsonAsync(Request));
+
+        Assert.True(exception.MayHaveBeenBilled);
+        Assert.Equal("ai_unavailable", exception.ErrorCode);
+        Assert.Equal(1, store.Used(AiTestSetup.UserId, AiTestSetup.Period));
+        Assert.Equal(0, store.Releases);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_NeverReportsAFileLimitAboveTheHardLimit()
+    {
+        // Audit B-N4: the upload is clamped to the hard limit, so the status must say the same.
+        var settings = AiTestSetup.Settings() with { MaxFileBytes = AiSettings.HardMaxFileBytes * 5 };
+        var service = AiTestSetup.UsageService(new FakeAiClient("{}"), new InMemoryAiUsageStore(), settings);
+
+        var status = await service.GetStatusAsync();
+
+        Assert.Equal(AiSettings.HardMaxFileBytes, status.MaxFileBytes);
     }
 
     [Fact]

@@ -18,15 +18,18 @@ public sealed class AuthController : ControllerBase
 {
     private readonly ICurrentUser _currentUser;
     private readonly IAuthCookieService _authCookieService;
+    private readonly ILogger<AuthController> _logger;
 
     // Use cases are injected per action ([FromServices]) so that a provider that is not
     // configured (Google, e-mail) only affects its own route instead of every /api/auth/* route.
     public AuthController(
         ICurrentUser currentUser,
-        IAuthCookieService authCookieService)
+        IAuthCookieService authCookieService,
+        ILogger<AuthController> logger)
     {
         _currentUser = currentUser;
         _authCookieService = authCookieService;
+        _logger = logger;
     }
 
     [HttpPost("google-code")]
@@ -150,10 +153,45 @@ public sealed class AuthController : ControllerBase
         [FromServices] RegisterUseCase useCase,
         CancellationToken cancellationToken)
     {
-        await useCase.ExecuteAsync(request, cancellationToken);
+        var emailSent = await useCase.ExecuteAsync(request, cancellationToken);
+
+        if (!emailSent)
+        {
+            // The account exists now; the person can ask for a new link on the login page.
+            _logger.LogWarning("The confirmation e-mail of a new account could not be sent.");
+        }
+
         return Ok(new
         {
             message = "Se o e-mail puder ser cadastrado, você receberá uma mensagem para confirmar a conta."
+        });
+    }
+
+    /// <summary>
+    /// Sends a new confirmation link to an account that was never confirmed. Always answers the
+    /// same way, so it does not reveal whether the address has an account.
+    /// </summary>
+    [HttpPost("resend-confirmation")]
+    [AllowAnonymous]
+    [EnableRateLimiting(ApiRateLimitingConfiguration.EmailPolicy)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ResendConfirmation(
+        [FromBody] ResendEmailConfirmationRequestDto request,
+        [FromServices] ResendEmailConfirmationUseCase useCase,
+        CancellationToken cancellationToken)
+    {
+        var emailSent = await useCase.ExecuteAsync(request, cancellationToken);
+
+        if (!emailSent)
+        {
+            _logger.LogWarning("A confirmation e-mail could not be resent.");
+        }
+
+        return Ok(new
+        {
+            message = "Se houver uma conta com este e-mail aguardando confirmação, enviaremos um novo link em instantes."
         });
     }
 

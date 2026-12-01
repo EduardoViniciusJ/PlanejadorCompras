@@ -11,6 +11,7 @@ const AUTH_PATHS_WITHOUT_RENEWAL = [
   '/api/auth/login',
   '/api/auth/google-code',
   '/api/auth/register',
+  '/api/auth/resend-confirmation',
   '/api/auth/confirm-email',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
