@@ -94,6 +94,7 @@ public sealed class ApplyQuoteBatchUseCaseTests
             Create().ExecuteAsync(ListId, Request((_rice.Id, 24.90m), (_rice.Id, 25m))));
 
         Assert.Equal("duplicate_quote_item", exception.ErrorCode);
+        Assert.Equal("Cada item da lista só pode aparecer uma vez.", exception.Message);
         AssertNothingSaved();
     }
 
@@ -104,6 +105,7 @@ public sealed class ApplyQuoteBatchUseCaseTests
             Create().ExecuteAsync(ListId, Request((_rice.Id, 24.90m), (Guid.NewGuid(), 5m))));
 
         Assert.Equal("shopping_item_not_found", exception.ErrorCode);
+        Assert.Equal("Item da lista não encontrado.", exception.Message);
         AssertNothingSaved();
     }
 
@@ -129,6 +131,7 @@ public sealed class ApplyQuoteBatchUseCaseTests
             Create().ExecuteAsync(ListId, Request((_rice.Id, 24.90m))));
 
         Assert.Equal("shopping_list_supplier_not_found", exception.ErrorCode);
+        Assert.Equal("Este fornecedor não está vinculado a esta lista.", exception.Message);
         AssertNothingSaved();
     }
 
@@ -162,6 +165,7 @@ public sealed class ApplyQuoteBatchUseCaseTests
         var exception = await Assert.ThrowsAsync<BadRequestException>(() => Create().ExecuteAsync(ListId, Request()));
 
         Assert.Equal("invalid_quote_batch", exception.ErrorCode);
+        Assert.StartsWith("Envie de 1 a ", exception.Message);
         AssertNothingSaved();
     }
 
