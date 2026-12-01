@@ -126,6 +126,18 @@ public sealed class AiInputPreparerTests
     }
 
     [Fact]
+    public void Prepare_RejectsPdfWhosePagesCannotBeCounted()
+    {
+        // Encrypted, damaged or crafted: the page limit cannot be checked, so it is not sent.
+        var reader = new FakeAiDocumentReader { PdfPages = null };
+
+        var exception = Assert.Throws<BadRequestException>(() => Create(reader).Prepare(null, File("cotacao.pdf", Pdf)));
+
+        Assert.Equal("ai_unreadable_file", exception.ErrorCode);
+        Assert.Contains("Não foi possível ler este PDF", exception.Message);
+    }
+
+    [Fact]
     public void Prepare_ConvertsSpreadsheetToText_AndJoinsItWithThePastedText()
     {
         var reader = new FakeAiDocumentReader { SpreadsheetText = "Arroz\t24,90\nLeite\t4,99\n" };
