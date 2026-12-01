@@ -59,6 +59,8 @@ public static class DependencyInjectionExtensions
         services.AddScoped<RemoveSupplierFromShoppingListUseCase>();
         services.AddScoped<IGetShoppingListReportDataUseCase, GetShoppingListReportDataUseCase>();
         services.AddScoped<IExportShoppingListReportUseCase, ExportShoppingListReportUseCase>();
+        services.AddScoped<GetShoppingListSupplierTermsUseCase>();
+        services.AddScoped<UpdateShoppingListSupplierTermsUseCase>();
 
         // ShoppingItem
         services.AddScoped<CreateShoppingItemUseCase>();
@@ -92,6 +94,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<UpdatePurchaseOrderStatusUseCase>();
         services.AddScoped<DeletePurchaseOrderUseCase>();
         services.AddScoped<ExportPurchaseOrderPdfUseCase>();
+        services.AddScoped<ExportPurchaseOrderExcelUseCase>();
 
         // Equalization history
         services.AddScoped<CreateSavedEqualizationUseCase>();
@@ -105,6 +108,13 @@ public static class DependencyInjectionExtensions
         services.AddScoped<GetQuotationRequestsUseCase>();
         services.AddScoped<GetQuotationRequestByIdUseCase>();
         services.AddScoped<ExportSavedQuotationRequestPdfUseCase>();
+        services.AddScoped<QuotationEmailQuota>();
+        services.AddScoped<SupplierQuotationEmailSender>();
+        services.AddScoped<RotateSupplierQuotationLinkUseCase>();
+        services.AddScoped<RevokeSupplierQuotationLinkUseCase>();
+        services.AddScoped<PublicSupplierQuotationResolver>();
+        services.AddScoped<GetPublicSupplierQuotationUseCase>();
+        services.AddScoped<SubmitPublicSupplierQuotationUseCase>();
 
         // AI
         services.AddScoped<AiUsageService>();

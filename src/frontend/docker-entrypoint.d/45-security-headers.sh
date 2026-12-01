@@ -51,15 +51,28 @@ csp="$csp; object-src 'none'"
 
 mkdir -p "$snippets_dir"
 
-# Enviados em toda resposta (HTML, arquivos estáticos e erros).
-cat > "$snippets_dir/security-headers.conf" <<'EOF'
+# Cabeçalhos comuns a todas as respostas; só a Referrer-Policy muda entre os arquivos.
+write_security_headers() {
+    referrer_policy="$1"
+    cat <<EOF
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "DENY" always;
-add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Referrer-Policy "$referrer_policy" always;
 add_header Strict-Transport-Security "max-age=31536000" always;
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
 EOF
+}
+
+# Enviados em toda resposta (HTML, arquivos estáticos e erros).
+write_security_headers "strict-origin-when-cross-origin" > "$snippets_dir/security-headers.conf"
+
+# Link público do fornecedor (/cotacao/<token>): o endereço carrega o token, então não pode
+# seguir como referer nem ser indexado. Mesmos cabeçalhos, com a política mais restrita.
+{
+    write_security_headers "no-referrer"
+    echo 'add_header X-Robots-Tag "noindex, nofollow" always;'
+} > "$snippets_dir/public-link-security-headers.conf"
 
 # Enviado junto com as páginas HTML.
 cat > "$snippets_dir/content-security-policy.conf" <<EOF

@@ -118,6 +118,7 @@ public static class DependencyInjectionExtensions
         services.AddSingleton<QuotationRequestPdfDocumentBuilder>();
         services.AddSingleton<IQuotationRequestPdfExporter, PdfSharpQuotationRequestExporter>();
         services.AddSingleton<IPurchaseOrderPdfExporter, PdfSharpPurchaseOrderExporter>();
+        services.AddSingleton<IPurchaseOrderExcelExporter, ClosedXmlPurchaseOrderExporter>();
     }
 
     private static void AddExternalServices(IServiceCollection services)
@@ -135,6 +136,12 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ILoginAttemptLimiter, InMemoryLoginAttemptLimiter>();
         services.AddScoped<IEmailService, ResendEmailService>();
+        services.AddSingleton<IEmailAvailability, ConfiguredEmailAvailability>();
+        services.AddScoped<IQuotationEmailUsageStore, QuotationEmailUsageStore>();
+        // ResendEmailService throws while being built when the key is missing, so flows that
+        // can work without e-mail resolve it only when they are really going to send.
+        services.AddScoped(provider =>
+            new Lazy<IEmailService>(provider.GetRequiredService<IEmailService>));
         services.AddSingleton<IFrontendUrlService, FrontendUrlService>();
     }
 }
