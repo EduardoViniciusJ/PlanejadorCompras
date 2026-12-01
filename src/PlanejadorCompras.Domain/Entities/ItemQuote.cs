@@ -28,10 +28,17 @@ public sealed class ItemQuote
 
     public DateTime CreatedAt { get; private set; }
 
+    /// <summary>Last change of the price. Null for quotes never changed after creation.</summary>
+    public DateTime? UpdatedAt { get; private set; }
+
+    /// <summary>When the price was last written, by the buyer or by a supplier answer.</summary>
+    public DateTime LastModifiedAt => UpdatedAt ?? CreatedAt;
+
     public static ItemQuote Create(
         Guid shoppingItemId,
         Guid supplierId,
-        decimal unitPrice)
+        decimal unitPrice,
+        DateTime? createdAtUtc = null)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(shoppingItemId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(supplierId, Guid.Empty);
@@ -42,13 +49,14 @@ public sealed class ItemQuote
             shoppingItemId,
             supplierId,
             unitPrice,
-            DateTime.UtcNow);
+            createdAtUtc ?? DateTime.UtcNow);
     }
 
     public void Update(
         Guid shoppingItemId,
         Guid supplierId,
-        decimal unitPrice)
+        decimal unitPrice,
+        DateTime? updatedAtUtc = null)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(shoppingItemId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(supplierId, Guid.Empty);
@@ -57,6 +65,7 @@ public sealed class ItemQuote
         ShoppingItemId = shoppingItemId;
         SupplierId = supplierId;
         UnitPrice = unitPrice;
+        UpdatedAt = updatedAtUtc ?? DateTime.UtcNow;
     }
 
     private static void EnsureValidUnitPrice(decimal unitPrice)

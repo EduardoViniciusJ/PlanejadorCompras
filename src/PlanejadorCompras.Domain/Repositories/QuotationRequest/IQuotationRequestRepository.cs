@@ -25,6 +25,18 @@ public interface IQuotationRequestRepository
         string tokenHash,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// True when the owner issued, after <paramref name="createdAfterUtc"/>, another request
+    /// for the same list with an active (not revoked) link for the same supplier.
+    /// </summary>
+    Task<bool> HasNewerSupplierQuotationAsync(
+        Guid userId,
+        Guid shoppingListId,
+        Guid supplierId,
+        Guid excludingRequestId,
+        DateTime createdAfterUtc,
+        CancellationToken cancellationToken = default);
+
     Task<bool> DeleteForUserAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);
 
     Task AddAsync(

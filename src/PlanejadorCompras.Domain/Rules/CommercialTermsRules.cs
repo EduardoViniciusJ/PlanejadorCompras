@@ -12,4 +12,5 @@ public static class CommercialTermsRules
     public const string MaximumAmountText = "999999999.99";
     public const decimal MinimumAmount = 0m;
     public const decimal MaximumAmount = 999999999.99m;
+    public const int MaximumProposalValidityYears = 5;
 }

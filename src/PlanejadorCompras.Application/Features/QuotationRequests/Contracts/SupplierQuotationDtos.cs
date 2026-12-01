@@ -92,6 +92,8 @@ public sealed record PublicSupplierQuotationResponseDto(
     string? DeliveryAddress,
     string? Instructions,
     bool CanRespond,
+    // Null while answers are accepted; otherwise "deadline", "superseded" or "ordered".
+    string? ClosedReason,
     DateTime? RespondedAtUtc,
     CommercialTermsDto? Terms,
     IReadOnlyCollection<PublicQuotationItemDto> Items);

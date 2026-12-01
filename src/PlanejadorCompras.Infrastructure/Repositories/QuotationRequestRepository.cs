@@ -59,6 +59,27 @@ public sealed class QuotationRequestRepository(PlanejadorComprasDbContext contex
             .OrderByDescending(request => request.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
+    public Task<bool> HasNewerSupplierQuotationAsync(
+        Guid userId,
+        Guid shoppingListId,
+        Guid supplierId,
+        Guid excludingRequestId,
+        DateTime createdAfterUtc,
+        CancellationToken cancellationToken = default) =>
+        context.SupplierQuotations
+            .AsNoTracking()
+            .Where(quotation => quotation.SupplierId == supplierId
+                && quotation.RevokedAtUtc == null
+                && quotation.QuotationRequestId != excludingRequestId)
+            .Join(
+                context.QuotationRequests.Where(request => request.UserId == userId
+                    && request.SourceShoppingListId == shoppingListId
+                    && request.CreatedAtUtc > createdAfterUtc),
+                quotation => quotation.QuotationRequestId,
+                request => request.Id,
+                (quotation, _) => quotation.Id)
+            .AnyAsync(cancellationToken);
+
     public async Task<bool> DeleteForUserAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
     {
         var request = await context.QuotationRequests

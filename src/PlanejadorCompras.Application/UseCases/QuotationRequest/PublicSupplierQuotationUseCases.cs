@@ -4,6 +4,7 @@ using PlanejadorCompras.Application.Services;
 using PlanejadorCompras.Domain.Entities;
 using PlanejadorCompras.Domain.Repositories;
 using PlanejadorCompras.Domain.Repositories.ItemQuote;
+using PlanejadorCompras.Domain.Repositories.PurchaseOrder;
 using PlanejadorCompras.Domain.Repositories.QuotationRequest;
 using PlanejadorCompras.Domain.Repositories.ShoppingItem;
 using PlanejadorCompras.Domain.Repositories.ShoppingList;
@@ -21,6 +22,7 @@ namespace PlanejadorCompras.Application.UseCases.QuotationRequest;
 /// </summary>
 public sealed class PublicSupplierQuotationResolver(
     IQuotationRequestRepository repository,
+    IPurchaseOrderRepository purchaseOrderRepository,
     TimeProvider timeProvider)
 {
     public async Task<(SupplierQuotationAccess Access, DateTime UtcNow)> ResolveAsync(
@@ -58,9 +60,50 @@ public sealed class PublicSupplierQuotationResolver(
         return (access, utcNow);
     }
 
+    /// <summary>
+    /// Why the link no longer accepts answers, or null while it does. Besides the deadline,
+    /// an answer is refused when the buyer already moved on: a newer request was sent to the
+    /// same supplier for the same list, or a purchase order was placed with this supplier.
+    /// </summary>
+    public async Task<string?> GetClosedReasonAsync(
+        SupplierQuotationAccess access,
+        DateTime utcNow,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        if (!access.Request.AcceptsResponsesAt(utcNow))
+        {
+            return PublicQuotationClosedReason.Deadline;
+        }
+
+        if (access.Request.SourceShoppingListId is not { } shoppingListId)
+        {
+            return null;
+        }
+
+        if (await repository.HasNewerSupplierQuotationAsync(
+                access.Request.UserId,
+                shoppingListId,
+                access.Quotation.SupplierId,
+                access.Request.Id,
+                access.Request.CreatedAtUtc,
+                cancellationToken))
+        {
+            return PublicQuotationClosedReason.Superseded;
+        }
+
+        return await purchaseOrderRepository.ExistsForSourceAsync(
+                access.Request.UserId,
+                shoppingListId,
+                access.Quotation.SupplierId,
+                cancellationToken)
+            ? PublicQuotationClosedReason.Ordered
+            : null;
+    }
+
     internal static PublicSupplierQuotationResponseDto Map(
         SupplierQuotationAccess access,
-        DateTime utcNow)
+        string? closedReason)
     {
         var prices = access.Quotation.ResponseItems.ToDictionary(
             item => item.QuotationRequestItemId,
@@ -68,13 +111,14 @@ public sealed class PublicSupplierQuotationResolver(
 
         return new PublicSupplierQuotationResponseDto(
             access.Request.Code,
-            access.Request.BuyerName,
+            BuyerDisplayName.For(access.Request.BuyerName),
             access.Quotation.SupplierName,
             access.Request.ShoppingListName,
             access.Request.ResponseDeadline,
             access.Request.DeliveryAddress,
             access.Request.Instructions,
-            access.Request.AcceptsResponsesAt(utcNow),
+            closedReason is null,
+            closedReason,
             access.Quotation.RespondedAtUtc,
             QuotationRequestResponseMapper.ToTerms(access.Quotation.Terms),
             access.Request.Items
@@ -108,7 +152,9 @@ public sealed class GetPublicSupplierQuotationUseCase(
             await unitOfWork.CommitAsync(cancellationToken);
         }
 
-        return PublicSupplierQuotationResolver.Map(access, utcNow);
+        return PublicSupplierQuotationResolver.Map(
+            access,
+            await resolver.GetClosedReasonAsync(access, utcNow, cancellationToken));
     }
 }
 
@@ -129,30 +175,45 @@ public sealed class SubmitPublicSupplierQuotationUseCase(
         ArgumentNullException.ThrowIfNull(request);
         var (access, utcNow) = await resolver.ResolveAsync(token, cancellationToken);
 
-        if (!access.Request.AcceptsResponsesAt(utcNow))
+        switch (await resolver.GetClosedReasonAsync(access, utcNow, cancellationToken))
         {
-            throw new ConflictException(
-                "The response deadline has passed.",
-                "quotation_response_deadline_passed");
+            case PublicQuotationClosedReason.Deadline:
+                throw new ConflictException(
+                    "O prazo para responder esta cotação terminou.",
+                    "quotation_response_deadline_passed");
+            case PublicQuotationClosedReason.Superseded:
+                throw new ConflictException(
+                    "O comprador enviou uma solicitação mais recente para você. "
+                    + "Responda pelo link novo.",
+                    "quotation_superseded");
+            case PublicQuotationClosedReason.Ordered:
+                throw new ConflictException(
+                    "O comprador já fez o pedido de compra e esta cotação não recebe mais respostas.",
+                    "quotation_closed_by_order");
         }
 
         var prices = ValidatePrices(access, request);
         var terms = BuildTerms(request, utcNow);
-        var previouslyAnsweredItemIds = access.Quotation.ResponseItems
-            .Select(item => item.QuotationRequestItemId)
-            .ToHashSet();
+        var previousAnswer = new PreviousAnswer(
+            access.Quotation.RespondedAtUtc,
+            access.Quotation.ResponseItems.ToDictionary(
+                item => item.QuotationRequestItemId,
+                item => item.UnitPrice));
 
         access.Quotation.Respond(prices, terms, utcNow);
         await ApplyToPriceMapAsync(
             access,
             prices,
             terms,
-            previouslyAnsweredItemIds,
+            previousAnswer,
             utcNow,
             cancellationToken);
+
+        // Two answers sent at the same time: the supplier quotation carries a concurrency
+        // token, so the second commit fails as a whole (409) and no price is written twice.
         await unitOfWork.CommitAsync(cancellationToken);
 
-        return PublicSupplierQuotationResolver.Map(access, utcNow);
+        return PublicSupplierQuotationResolver.Map(access, closedReason: null);
     }
 
     private static List<SupplierQuotationPrice> ValidatePrices(
@@ -200,8 +261,7 @@ public sealed class SubmitPublicSupplierQuotationUseCase(
         DateTime utcNow)
     {
         var today = DateOnly.FromDateTime(utcNow + SupplierQuotationRules.DeadlineUtcOffset);
-        if (request.ProposalValidUntil is { } validUntil
-            && (validUntil < today || validUntil > today.AddYears(5)))
+        if (!CommercialTerms.IsValidProposalValidUntil(request.ProposalValidUntil, today))
         {
             throw new BadRequestException(
                 "The proposal validity date is invalid.",
@@ -231,12 +291,14 @@ public sealed class SubmitPublicSupplierQuotationUseCase(
     /// Copies the answer to the price map of the source list. Everything is rechecked against
     /// the owner of the request, because the list, its items or the supplier may have been
     /// changed or removed after the request was issued. The answer itself is always kept.
+    /// What the buyer typed is protected: empty fields never erase a value, and a price the
+    /// buyer changed after the request was sent is not overwritten.
     /// </summary>
     private async Task ApplyToPriceMapAsync(
         SupplierQuotationAccess access,
         IReadOnlyCollection<SupplierQuotationPrice> prices,
         CommercialTerms terms,
-        IReadOnlySet<Guid> previouslyAnsweredItemIds,
+        PreviousAnswer previousAnswer,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
@@ -267,7 +329,10 @@ public sealed class SubmitPublicSupplierQuotationUseCase(
             await shoppingListSupplierRepository.AddAsync(link, cancellationToken);
         }
 
-        link.UpdateTerms(terms, utcNow);
+        if (!terms.IsEmpty)
+        {
+            link.UpdateTerms(link.Terms.OverlaidWith(terms), utcNow);
+        }
 
         var liveItemIds = (await shoppingItemRepository.GetByShoppingListIdAsync(
                 shoppingListId,
@@ -283,6 +348,7 @@ public sealed class SubmitPublicSupplierQuotationUseCase(
         var priceByRequestItem = prices.ToDictionary(
             price => price.QuotationRequestItemId,
             price => price.UnitPrice);
+        var sentAtUtc = access.Quotation.CreatedAtUtc;
 
         foreach (var requestItem in access.Request.Items)
         {
@@ -293,30 +359,64 @@ public sealed class SubmitPublicSupplierQuotationUseCase(
             }
 
             var quotes = existingQuotes.GetValueOrDefault(shoppingItemId) ?? [];
+            var wroteLastTime = quotes.Count > 0
+                && previousAnswer.Wrote(requestItem.Id, quotes[0]);
+            var changedByBuyer = quotes.Count > 0
+                && !wroteLastTime
+                && quotes[0].LastModifiedAt > sentAtUtc;
+
             if (priceByRequestItem.TryGetValue(requestItem.Id, out var unitPrice))
             {
                 if (quotes.Count == 0)
                 {
                     await itemQuoteRepository.AddAsync(
-                        ItemQuoteEntity.Create(shoppingItemId, supplierId, unitPrice),
+                        ItemQuoteEntity.Create(shoppingItemId, supplierId, unitPrice, utcNow),
                         cancellationToken);
                     continue;
                 }
 
-                quotes[0].Update(shoppingItemId, supplierId, unitPrice);
+                if (changedByBuyer)
+                {
+                    // The buyer edited this price after sending the request: keep it.
+                    continue;
+                }
+
+                quotes[0].Update(shoppingItemId, supplierId, unitPrice, utcNow);
                 foreach (var duplicate in quotes.Skip(1))
                 {
                     itemQuoteRepository.Remove(duplicate);
                 }
             }
-            else if (previouslyAnsweredItemIds.Contains(requestItem.Id))
+            else if (wroteLastTime)
             {
-                // The supplier withdrew a price it had informed before through this link.
-                foreach (var quote in quotes)
-                {
-                    itemQuoteRepository.Remove(quote);
-                }
+                // The supplier withdrew a price that only this link had written. A price
+                // typed by the buyer is never removed by an empty field.
+                itemQuoteRepository.Remove(quotes[0]);
             }
         }
     }
+
+    /// <summary>The answer this link had before the current submission.</summary>
+    private sealed record PreviousAnswer(
+        DateTime? RespondedAtUtc,
+        IReadOnlyDictionary<Guid, decimal> Prices)
+    {
+        /// <summary>
+        /// True when the quote still holds exactly what the previous answer wrote: same
+        /// instant, same price. Anything else was written by the buyer.
+        /// </summary>
+        public bool Wrote(Guid requestItemId, ItemQuoteEntity quote) =>
+            RespondedAtUtc is { } respondedAt
+            && quote.LastModifiedAt == respondedAt
+            && Prices.TryGetValue(requestItemId, out var price)
+            && price == quote.UnitPrice;
+    }
+}
+
+/// <summary>Why a public link is read-only.</summary>
+public static class PublicQuotationClosedReason
+{
+    public const string Deadline = "deadline";
+    public const string Superseded = "superseded";
+    public const string Ordered = "ordered";
 }

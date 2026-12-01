@@ -5,6 +5,7 @@ using PlanejadorCompras.Application.UseCases.QuotationRequest;
 using PlanejadorCompras.Domain.Entities;
 using PlanejadorCompras.Domain.Repositories;
 using PlanejadorCompras.Domain.Repositories.ShoppingListSupplier;
+using PlanejadorCompras.Domain.Rules;
 
 namespace PlanejadorCompras.Application.UseCases.ShoppingList;
 
@@ -54,18 +55,41 @@ public sealed class UpdateShoppingListSupplierTermsUseCase(
                 "shopping_list_supplier_not_found");
         }
 
-        link.UpdateTerms(
-            CommercialTerms.Create(
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        link.UpdateTerms(BuildTerms(request, nowUtc), nowUtc);
+        await unitOfWork.CommitAsync(cancellationToken);
+
+        return ShoppingListSupplierTermsMapper.Map(link);
+    }
+
+    private static CommercialTerms BuildTerms(CommercialTermsRequestDto request, DateTime nowUtc)
+    {
+        var today = DateOnly.FromDateTime(nowUtc + SupplierQuotationRules.DeadlineUtcOffset);
+        if (!CommercialTerms.IsValidProposalValidUntil(request.ProposalValidUntil, today))
+        {
+            throw new BadRequestException(
+                "A validade da proposta não pode estar no passado nem passar de "
+                + $"{CommercialTermsRules.MaximumProposalValidityYears} anos.",
+                "commercial_terms_invalid_valid_until");
+        }
+
+        try
+        {
+            return CommercialTerms.Create(
                 request.DeliveryDays,
                 request.PaymentTerms,
                 request.FreightCost,
                 request.MinimumOrderValue,
                 request.ProposalValidUntil,
-                request.Notes),
-            timeProvider.GetUtcNow().UtcDateTime);
-        await unitOfWork.CommitAsync(cancellationToken);
-
-        return ShoppingListSupplierTermsMapper.Map(link);
+                request.Notes);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new BadRequestException(
+                "As condições comerciais têm um valor inválido.",
+                "commercial_terms_invalid",
+                exception);
+        }
     }
 }
 
