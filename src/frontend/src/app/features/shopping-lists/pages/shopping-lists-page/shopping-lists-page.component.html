@@ -10,7 +10,7 @@
       <app-ai-list-creator (created)="onAiListCreated($event)" />
       <button
         type="button"
-        class="btn btn-primary page-primary-action mascot-hover-action"
+        class="btn btn-primary page-primary-action"
         data-testid="add-list"
         (click)="openCreateForm()"
       >
@@ -131,7 +131,6 @@
 
     @if (lists().length === 0) {
       <div class="page-state">
-        <app-mascot class="page-state-mascot" variant="01" size="medium" />
         <h2>Nenhuma lista de compras ainda</h2>
         <p>Monte uma lista com o que você precisa comprar para pedir preço aos fornecedores.</p>
         <button class="btn btn-primary" type="button" (click)="openCreateForm()">

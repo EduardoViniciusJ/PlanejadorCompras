@@ -4,7 +4,6 @@ import { RouterLink } from '@angular/router';
 
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 import { ModalDialogComponent } from '../../../../shared/ui/modal-dialog/modal-dialog.component';
 import { PurchaseOrderService } from '../../data-access/purchase-order.service';
 import { PurchaseOrderStatus, PurchaseOrderSummaryDto } from '../../dtos/purchase-order.dto';
@@ -16,7 +15,6 @@ type PurchaseOrderStatusFilter = 'all' | PurchaseOrderStatus;
   imports: [
     RouterLink,
     AppIconComponent,
-    MascotComponent,
     ModalDialogComponent,
     SkeletonComponent,
   ],

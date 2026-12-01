@@ -26,19 +26,17 @@ describe('LandingPageComponent', () => {
   });
 
   it('should expose the sections the header links to', () => {
-    for (const id of ['como-funciona', 'ia', 'recursos', 'codigo-aberto', 'duvidas']) {
+    for (const id of ['como-funciona', 'ia', 'recursos', 'duvidas']) {
       expect(element.querySelector(`#${id}`)).not.toBeNull();
     }
   });
 
-  it('should present the product as free and open source, without paid plans', () => {
-    const repositoryLink = element.querySelector(
-      '#codigo-aberto a[href="https://github.com/EduardoViniciusJ/PlanejadorCompras"]',
-    );
+  it('should present the product as free, without paid plans', () => {
     const text = element.textContent ?? '';
 
-    expect(repositoryLink).not.toBeNull();
+    expect(text).toContain('gratuito');
     expect(element.querySelector('#precos')).toBeNull();
+    expect(element.querySelector('#codigo-aberto')).toBeNull();
     expect(text).not.toContain('Plano Inicial');
     expect(text).not.toContain('R$ 20');
     expect(text).not.toMatch(/\bPro\b/);

@@ -173,7 +173,7 @@ td:first-child {
 
 .save-decision {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 1rem;
   padding: 1.25rem;
@@ -240,9 +240,6 @@ td:first-child {
   margin-top: 0.5rem;
 }
 
-.page-state-mascot {
-  margin-bottom: 0.15rem;
-}
 @media (max-width: 1050px) {
   .matrix-page header {
     align-items: stretch;

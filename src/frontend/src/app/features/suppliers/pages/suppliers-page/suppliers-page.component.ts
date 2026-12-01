@@ -12,7 +12,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ModalDialogComponent } from '../../../../shared/ui/modal-dialog/modal-dialog.component';
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
 
 import {
@@ -31,7 +30,6 @@ const SUPPLIERS_PAGE_SIZE = 10;
     SupplierFormComponent,
     ModalDialogComponent,
     AppIconComponent,
-    MascotComponent,
     SkeletonComponent,
   ],
   templateUrl: './suppliers-page.component.html',

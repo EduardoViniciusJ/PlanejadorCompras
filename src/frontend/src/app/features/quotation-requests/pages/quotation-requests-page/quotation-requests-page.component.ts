@@ -5,7 +5,6 @@ import { ModalDialogComponent } from '../../../../shared/ui/modal-dialog/modal-d
 
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 import { SupplierStatusChipComponent } from '../../components/supplier-status-chip/supplier-status-chip.component';
 import { QuotationRequestService } from '../../data-access/quotation-request.service';
 import {
@@ -24,7 +23,6 @@ import {
     ModalDialogComponent,
     RouterLink,
     AppIconComponent,
-    MascotComponent,
     SkeletonComponent,
     SupplierStatusChipComponent,
   ],

@@ -221,7 +221,6 @@ describe('PriceMapPageComponent', () => {
     expect(toolbar?.querySelector('.equalization-action')?.textContent).toContain(
       'Gerar equalização',
     );
-    expect(toolbar?.querySelector('.equalization-action.mascot-hover-action')).toBeNull();
     expect(toolbar?.textContent).toContain('Adicionar fornecedor');
     expect(toolbar?.textContent).not.toContain('Lista ativa');
     expect(toolbar?.textContent).not.toContain('com preços');
