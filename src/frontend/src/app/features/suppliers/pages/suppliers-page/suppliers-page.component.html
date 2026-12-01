@@ -6,7 +6,7 @@
       <p>Mantenha os dados comerciais usados nas cotações e nos pedidos de compra.</p>
     </div>
     <div class="management-actions">
-      <button type="button" class="btn btn-primary mascot-hover-action" data-testid="add-supplier" (click)="openCreate()">
+      <button type="button" class="btn btn-primary" data-testid="add-supplier" (click)="openCreate()">
         <app-icon name="plus" [size]="18" /> Novo fornecedor
       </button>
     </div>
@@ -56,9 +56,6 @@
     </div>
   } @else if (filteredSuppliers().length === 0) {
     <div class="page-state">
-      @if (!searchTerm()) {
-        <app-mascot class="page-state-mascot" variant="07" size="medium" />
-      }
       <h2>{{ searchTerm() ? 'Nenhum fornecedor encontrado' : 'Nenhum fornecedor cadastrado ainda' }}</h2>
       <p>{{ searchTerm() ? 'Revise os termos da busca.' : 'Cadastre quem vende para você para comparar preços e emitir pedidos.' }}</p>
       @if (!searchTerm()) {

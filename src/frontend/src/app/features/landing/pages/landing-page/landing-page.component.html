@@ -483,11 +483,7 @@
         >
           <h3 class="flex items-center gap-4 font-display text-3xl font-semibold tracking-tight sm:text-5xl">
             <app-icon class="text-base-content/40" [name]="segment.icon" [size]="34" [stroke]="1.5" />
-            @if (segment.link) {
-              <a class="link-hover" [routerLink]="segment.link">{{ segment.title }}</a>
-            } @else {
-              {{ segment.title }}
-            }
+            {{ segment.title }}
           </h3>
           <p class="text-lg text-base-content/70">{{ segment.text }}</p>
         </li>
@@ -557,30 +553,6 @@
           </p>
         </div>
       }
-    </div>
-  </div>
-</section>
-
-<!-- Código aberto -->
-<section appReveal id="codigo-aberto" class="scroll-mt-20">
-  <div class="mx-auto w-full max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
-    <div class="mx-auto max-w-2xl text-center">
-      <h2 class="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-        Gratuito e de código aberto
-      </h2>
-      <p class="mt-4 text-lg text-base-content/70">
-        Todo o sistema é gratuito, sem planos pagos. A IA está incluída, com o mesmo limite de uso
-        para todos. O código-fonte é aberto e está no GitHub.
-      </p>
-      <div class="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-        <a class="btn btn-primary" routerLink="/cadastro">
-          Criar minha conta
-          <app-icon name="arrow-right" [size]="18" />
-        </a>
-        <a class="btn btn-outline" [href]="repositoryUrl" target="_blank" rel="noopener noreferrer">
-          Ver o código no GitHub
-        </a>
-      </div>
     </div>
   </div>
 </section>

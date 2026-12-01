@@ -1,8 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
-
 type LegalDocumentId = 'privacy' | 'terms' | 'cookies';
 
 interface LegalSection {
@@ -152,7 +150,6 @@ const LEGAL_DOCUMENTS: Record<LegalDocumentId, LegalDocument> = {
 
 @Component({
   selector: 'app-legal-page',
-  imports: [MascotComponent],
   templateUrl: './legal-page.component.html',
   styleUrl: './legal-page.component.scss',
 })

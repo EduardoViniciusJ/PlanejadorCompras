@@ -18,7 +18,6 @@ import {
 import { ModalDialogComponent } from '../../../../shared/ui/modal-dialog/modal-dialog.component';
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 import { ShoppingItemBatchFormComponent } from '../../../shopping-items/components/shopping-item-batch-form/shopping-item-batch-form.component';
 import { ShoppingListItemsDialogComponent } from '../../../shopping-items/components/shopping-list-items-dialog/shopping-list-items-dialog.component';
 import { ShoppingItemService } from '../../../shopping-items/data-access/shopping-item.service';
@@ -80,7 +79,6 @@ const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
     ModalDialogComponent,
     AppIconComponent,
     SkeletonComponent,
-    MascotComponent,
     AiListCreatorComponent,
     OnboardingChecklistComponent,
   ],

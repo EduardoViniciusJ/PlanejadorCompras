@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { PUBLIC_CONTENT_PAGES } from '../../features/public-pages/public-pages';
 import { PublicLayoutComponent } from './public-layout.component';
 
 describe('PublicLayoutComponent', () => {
@@ -49,18 +48,19 @@ describe('PublicLayoutComponent', () => {
     expect(element.textContent).not.toContain('Preços');
   });
 
-  it('should link every segment page and guide from the footer', async () => {
+  it('should not link segment pages or guides from the footer', async () => {
     const fixture = TestBed.createComponent(PublicLayoutComponent);
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const hrefs = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('footer a')).map(
-      (link) => link.getAttribute('href'),
+    const footer = (fixture.nativeElement as HTMLElement).querySelector('footer');
+    const hrefs = Array.from(footer?.querySelectorAll('a') ?? []).map((link) =>
+      link.getAttribute('href'),
     );
 
-    for (const page of PUBLIC_CONTENT_PAGES) {
-      expect(hrefs).toContain(`/${page.slug}`);
-    }
+    expect(footer?.textContent).not.toContain('Guias');
+    expect(footer?.textContent).not.toContain('Para quem');
+    expect(hrefs.some((href) => href?.startsWith('/para-'))).toBe(false);
   });
 
   it('should toggle and persist the theme', async () => {

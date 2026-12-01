@@ -36,7 +36,6 @@ describe('LegalPageComponent', () => {
       const compiled = fixture.nativeElement as HTMLElement;
       expect(compiled.querySelector('h1')?.textContent).toContain(scenario.title);
       expect(compiled.querySelectorAll('.legal-section').length).toBeGreaterThan(1);
-      expect(compiled.querySelector('app-mascot')).toBeTruthy();
       expect(compiled.querySelectorAll('.legal-related a').length).toBe(2);
     });
   }

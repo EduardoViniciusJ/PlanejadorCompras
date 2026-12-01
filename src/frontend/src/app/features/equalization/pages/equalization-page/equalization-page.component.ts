@@ -4,7 +4,6 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { finalize, forkJoin } from 'rxjs';
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 import { SavedEqualizationService } from '../../../equalization-history/data-access/saved-equalization.service';
 import { ShoppingListReportExportComponent } from '../../../reports/components/shopping-list-report-export/shopping-list-report-export.component';
 import { ShoppingListDetailService } from '../../../shopping-lists/data-access/shopping-list-detail.service';
@@ -24,7 +23,6 @@ const currencyFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', cu
     RouterLink,
     ShoppingListReportExportComponent,
     AppIconComponent,
-    MascotComponent,
     SkeletonComponent,
   ],
   templateUrl: './equalization-page.component.html',

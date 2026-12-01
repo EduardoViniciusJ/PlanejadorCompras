@@ -95,7 +95,6 @@
     </div>
   } @else if (!listId()) {
     <div class="page-state welcome-state">
-      <app-mascot class="page-state-mascot" variant="10" size="medium" />
       <h2>Escolha uma lista de compras</h2>
       <p>Depois disso você poderá adicionar itens, fornecedores e preços no mesmo lugar.</p>
       @if (lists().length === 0) {
@@ -107,14 +106,12 @@
   } @else if (detail(); as list) {
     @if (list.items.length === 0) {
       <div class="page-state workspace-empty">
-        <app-mascot class="page-state-mascot" variant="01" size="medium" />
         <h2>Adicione itens na lista de compras</h2>
         <p>Prepare primeiro a lista e depois volte ao mapa para registrar os preços recebidos.</p>
         <a class="btn btn-primary" routerLink="/app">Ir para listas de compras</a>
       </div>
     } @else if (suppliers().length === 0) {
       <div class="page-state workspace-empty">
-        <app-mascot class="page-state-mascot" variant="07" size="medium" />
         <h2>Adicione um fornecedor à lista</h2>
         <p>Escolha um fornecedor já cadastrado ou cadastre um novo para esta lista.</p>
         <button class="btn btn-primary" type="button" (click)="openSupplierPicker()">

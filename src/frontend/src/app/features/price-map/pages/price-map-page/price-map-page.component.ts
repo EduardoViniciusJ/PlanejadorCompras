@@ -36,7 +36,6 @@ import { Supplier } from '../../../suppliers/models/supplier.model';
 import { ModalDialogComponent } from '../../../../shared/ui/modal-dialog/modal-dialog.component';
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 
 type PriceMapDialog = 'list' | 'item' | 'supplier-picker' | 'supplier-create' | 'quote' | null;
 type BaseColumn = 'item' | 'quantity' | 'unit';
@@ -80,7 +79,6 @@ const resultColumnWidth = 144;
     ItemQuoteFormComponent,
     AppIconComponent,
     SkeletonComponent,
-    MascotComponent,
     FormsModule,
     AiQuoteReaderComponent,
   ],

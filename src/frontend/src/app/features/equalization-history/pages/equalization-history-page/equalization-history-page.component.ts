@@ -5,7 +5,6 @@ import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
 
 import { AppIconComponent } from '../../../../shared/ui/app-icon/app-icon.component';
 import { SkeletonComponent } from '../../../../shared/ui/skeleton/skeleton.component';
-import { MascotComponent } from '../../../../shared/ui/mascot/mascot.component';
 import { ModalDialogComponent } from '../../../../shared/ui/modal-dialog/modal-dialog.component';
 import { SavedEqualizationService } from '../../data-access/saved-equalization.service';
 import { SavedEqualizationSummaryDto } from '../../dtos/saved-equalization.dto';
@@ -15,7 +14,6 @@ import { SavedEqualizationSummaryDto } from '../../dtos/saved-equalization.dto';
   imports: [
     RouterLink,
     AppIconComponent,
-    MascotComponent,
     ModalDialogComponent,
     SkeletonComponent,
   ],

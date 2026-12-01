@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/frontend/public/icons/new-brand-mascot.png" alt="Planejador de Compras mascot" width="128" height="128" />
+  <img src="src/frontend/public/favicon.svg" alt="Planejador de Compras logo" width="96" height="96" />
 </p>
 
 <h1 align="center">Planejador de Compras</h1>

@@ -30,7 +30,7 @@
             />
             <button
               type="button"
-              class="btn btn-primary save-equalization-button mascot-hover-action"
+              class="btn btn-primary save-equalization-button"
               [disabled]="isSaving() || matrix.rows.length === 0 || matrix.suppliers.length === 0"
               (click)="saveEqualization()"
             >
@@ -67,7 +67,6 @@
       }
       @if (matrix.rows.length === 0 || matrix.suppliers.length === 0) {
         <div class="page-state table-surface">
-          <app-mascot class="page-state-mascot" variant="06" size="medium" />
           <h2>Ainda não há preços para comparar</h2>
           <p>Informe preços para os itens desta lista e volte para ver a comparação.</p>
           <a class="btn btn-primary" [routerLink]="['/app/price-map', list.id]"
@@ -136,7 +135,6 @@
         <p class="legend"><span></span> Menor preço por item</p>
 
         <section class="save-decision" aria-labelledby="save-equalization-title">
-          <app-mascot variant="06" size="medium" />
           <div>
             <span class="decision-eyebrow">Próxima etapa</span>
             <h2 id="save-equalization-title">Registre esta decisão</h2>
