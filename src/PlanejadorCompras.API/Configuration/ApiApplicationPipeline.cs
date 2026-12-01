@@ -24,10 +24,12 @@ internal static class ApiApplicationPipeline
         app.UseHttpsRedirection();
         app.UseApiSecurityHeaders();
         app.UseCors(ApiCorsConfiguration.FrontendPolicy);
-        app.UseRateLimiter();
         app.UseCookieRequestProtection();
         app.UseAuthentication();
         app.UseAuthorization();
+        // After authentication, so per-user policies (AI) can see who is calling. Anonymous
+        // routes (login, e-mail, refresh) are still limited per client address.
+        app.UseRateLimiter();
 
         return app;
     }
