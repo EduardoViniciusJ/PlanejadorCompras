@@ -21,7 +21,7 @@ public sealed class AiInputPreparer(AiSettings settings, IAiDocumentReader docum
     private static readonly byte[] JpegSignature = [0xFF, 0xD8, 0xFF];
     private static readonly byte[] ZipSignature = [0x50, 0x4B, 0x03, 0x04];
 
-    public long MaxFileBytes => Math.Clamp(settings.MaxFileBytes, 1, AiSettings.HardMaxFileBytes);
+    public long MaxFileBytes => settings.EffectiveMaxFileBytes;
 
     public AiPreparedInput Prepare(string? text, AiUploadedFile? file)
     {
@@ -72,7 +72,17 @@ public sealed class AiInputPreparer(AiSettings settings, IAiDocumentReader docum
 
         if (StartsWith(content, PdfSignature))
         {
+            // A PDF whose pages cannot be counted (encrypted, damaged or crafted) could carry any
+            // number of pages to the provider, so it is refused instead of sent unchecked.
             var pages = documentReader.TryCountPdfPages(content);
+            if (pages is null)
+            {
+                throw new BadRequestException(
+                    "Não foi possível ler este PDF. Ele pode estar protegido por senha ou danificado. "
+                    + "Envie outro arquivo ou cole o texto.",
+                    "ai_unreadable_file");
+            }
+
             if (pages > settings.MaxPdfPages)
             {
                 throw new BadRequestException(

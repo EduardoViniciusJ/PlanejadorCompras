@@ -16,6 +16,8 @@ public static class AiSettingsFactory
         var model = section["Model"];
         var effort = section["Effort"];
 
+        var timeoutSeconds = ReadInt(section, "TimeoutSeconds", AiSettings.DefaultTimeoutSeconds, 5, 600);
+
         return new AiSettings
         {
             IsConfigured = !string.IsNullOrWhiteSpace(section["ApiKey"]),
@@ -23,7 +25,8 @@ public static class AiSettingsFactory
             // An explicitly empty value omits the parameter, for models that do not accept it.
             Effort = effort is null ? "low" : effort.Trim(),
             MonthlyLimitPerUser = ReadInt(section, "MonthlyLimitPerUser", AiSettings.DefaultMonthlyLimitPerUser, 0, 100_000),
-            TimeoutSeconds = ReadInt(section, "TimeoutSeconds", AiSettings.DefaultTimeoutSeconds, 5, 600),
+            TimeoutSeconds = timeoutSeconds,
+            ProviderCallTimeout = AiSettings.ProviderCallTimeoutFor(timeoutSeconds),
             MaxFileBytes = ReadLong(section, "MaxFileBytes", AiSettings.DefaultMaxFileBytes, 1024, AiSettings.HardMaxFileBytes),
             MaxInputCharacters = ReadInt(section, "MaxInputCharacters", AiSettings.DefaultMaxInputCharacters, 100, 200_000),
             MaxOutputTokens = ReadInt(section, "MaxOutputTokens", AiSettings.DefaultMaxOutputTokens, 256, 64_000),

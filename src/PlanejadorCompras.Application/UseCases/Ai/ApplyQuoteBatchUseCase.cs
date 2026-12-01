@@ -33,14 +33,14 @@ public sealed class ApplyQuoteBatchUseCase(
         if (lines is null || lines.Count is < 1 or > QuoteBatchRequestDto.MaxLines)
         {
             throw new BadRequestException(
-                $"Provide 1 to {QuoteBatchRequestDto.MaxLines} quotes.",
+                $"Envie de 1 a {QuoteBatchRequestDto.MaxLines} preços.",
                 "invalid_quote_batch");
         }
 
         if (lines.Select(line => line.ShoppingItemId).Distinct().Count() != lines.Count)
         {
             throw new BadRequestException(
-                "Each shopping item can appear only once.",
+                "Cada item da lista só pode aparecer uma vez.",
                 "duplicate_quote_item");
         }
 
@@ -52,7 +52,7 @@ public sealed class ApplyQuoteBatchUseCase(
                 cancellationToken))
         {
             throw new NotFoundException(
-                "Supplier is not assigned to this shopping list.",
+                "Este fornecedor não está vinculado a esta lista.",
                 "shopping_list_supplier_not_found");
         }
 
@@ -60,7 +60,7 @@ public sealed class ApplyQuoteBatchUseCase(
         var listItemIds = listItems.Select(item => item.Id).ToHashSet();
         if (lines.Any(line => !listItemIds.Contains(line.ShoppingItemId)))
         {
-            throw new NotFoundException("Shopping item not found.", "shopping_item_not_found");
+            throw new NotFoundException("Item da lista não encontrado.", "shopping_item_not_found");
         }
 
         var existingQuotes = (await itemQuoteRepository.GetByShoppingListIdAsync(shoppingListId, cancellationToken))
