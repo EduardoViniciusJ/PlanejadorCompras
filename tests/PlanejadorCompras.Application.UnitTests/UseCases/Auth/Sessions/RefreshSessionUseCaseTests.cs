@@ -72,7 +72,7 @@ public sealed class RefreshSessionUseCaseTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_ShouldAcceptRotatedToken_WhenReusedWithinLeeway()
+    public async Task ExecuteAsync_ShouldAnswerWithTheSameSuccessor_WhenReusedWithinLeeway()
     {
         // Two tabs get a 401 at the same time and both send the same refresh token.
         var login = await StartSessionAsync();
@@ -81,9 +81,55 @@ public sealed class RefreshSessionUseCaseTests
 
         var secondTab = await CreateUseCase().ExecuteAsync(login.RefreshToken);
 
-        Assert.NotEqual(firstTab.RefreshToken, secondTab.RefreshToken);
-        Assert.False(FindToken(firstTab.RefreshToken).IsRevoked);
-        Assert.False(FindToken(secondTab.RefreshToken).IsRevoked);
+        // No second refresh token: the browser keeps the successor the first tab received, and
+        // the session still has exactly one live token instead of two parallel chains.
+        Assert.Null(secondTab.RefreshToken);
+        Assert.Equal(firstTab.AccessToken, secondTab.AccessToken); // same session id in the JWT double
+        Assert.Equal(FindToken(firstTab.RefreshToken!).ExpiresAt, secondTab.RefreshTokenExpiresAtUtc);
+        Assert.Equal(2, _refreshTokens.Tokens.Count);
+
+        var sessionId = FindToken(login.RefreshToken!).SessionId;
+        var active = Assert.Single(_refreshTokens.Tokens, token => token.IsActive(_clock.UtcNow));
+        Assert.Equal(SecretToken.Hash(firstTab.RefreshToken!), active.TokenHash);
+        Assert.Equal(sessionId, active.SessionId);
+        Assert.Equal(active.Id, FindToken(login.RefreshToken!).ReplacedByTokenId);
+
+        // The successor keeps working as the next link of the single chain.
+        var next = await CreateUseCase().ExecuteAsync(firstTab.RefreshToken);
+        Assert.NotNull(next.RefreshToken);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldRevokeSession_WhenReusedWithinLeeway_ButTheSuccessorWasAlreadyRotated()
+    {
+        // Inside the leeway, but the chain moved on twice: the old copy is not a concurrent tab.
+        var login = await StartSessionAsync();
+        var firstRotation = await CreateUseCase().ExecuteAsync(login.RefreshToken);
+        await CreateUseCase().ExecuteAsync(firstRotation.RefreshToken);
+        _clock.Advance(TimeSpan.FromSeconds(2));
+
+        var exception = await Assert.ThrowsAsync<UnauthorizedException>(() =>
+            CreateUseCase().ExecuteAsync(login.RefreshToken));
+
+        Assert.Equal("session_revoked", exception.ErrorCode);
+        Assert.All(_refreshTokens.Tokens, token => Assert.True(token.IsRevoked));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ShouldAnswerTheConcurrentRequest_WhenItsRotationLosesTheRace()
+    {
+        // Both requests read the token before either committed. The database rejects the second
+        // rotation (row version changed); the use case reads again and answers with the winner's
+        // successor instead of failing or forking the session.
+        var login = await StartSessionAsync();
+        var raced = new RacingUnitOfWork(_refreshTokens, _clock, login.RefreshToken);
+
+        var answer = await CreateUseCase(raced).ExecuteAsync(login.RefreshToken);
+
+        Assert.True(raced.Discarded);
+        Assert.Null(answer.RefreshToken);
+        var active = Assert.Single(_refreshTokens.Tokens, token => token.IsActive(_clock.UtcNow));
+        Assert.Equal(raced.WinnerSuccessorId, active.Id);
     }
 
     [Fact]
@@ -160,13 +206,61 @@ public sealed class RefreshSessionUseCaseTests
     private Task<AuthSessionDto> StartSessionAsync() =>
         SessionTestSupport.CreateSessionService(_refreshTokens, _clock).StartAsync(_user, "Usuária Teste");
 
-    private RefreshSessionUseCase CreateUseCase() => new(
+    private RefreshSessionUseCase CreateUseCase(IUnitOfWork? unitOfWork = null) => new(
         _refreshTokens,
         SessionTestSupport.CreateSessionService(_refreshTokens, _clock),
         SessionTestSupport.Settings,
         _clock,
-        _unitOfWorkMock.Object);
+        unitOfWork ?? _unitOfWorkMock.Object);
 
-    private RefreshToken FindToken(string rawToken) =>
-        _refreshTokens.Tokens.Single(token => token.TokenHash == SecretToken.Hash(rawToken));
+    private RefreshToken FindToken(string? rawToken) =>
+        _refreshTokens.Tokens.Single(token => token.TokenHash == SecretToken.Hash(rawToken!));
+
+    /// <summary>
+    /// Plays the database during a lost race: the first commit fails because another request
+    /// already rotated the same token. Discarding changes drops this request's successor and
+    /// leaves the store as the winner left it.
+    /// </summary>
+    private sealed class RacingUnitOfWork(
+        InMemoryRefreshTokenRepository store,
+        AdjustableTimeProvider clock,
+        string rawToken) : IUnitOfWork
+    {
+        private bool _conflictRaised;
+        private RefreshToken? _loserSuccessor;
+
+        public bool Discarded { get; private set; }
+
+        public Guid WinnerSuccessorId { get; private set; }
+
+        public Task CommitAsync(CancellationToken cancellationToken = default)
+        {
+            if (_conflictRaised)
+            {
+                return Task.CompletedTask;
+            }
+
+            _conflictRaised = true;
+            _loserSuccessor = store.Tokens.Last();
+            return Task.FromException(new ConcurrencyConflictException());
+        }
+
+        public void DiscardChanges()
+        {
+            Discarded = true;
+            store.Remove(_loserSuccessor!);
+
+            // What the database holds after the winner committed: the presented token rotated
+            // into the winner's successor, a moment ago.
+            var presented = store.Tokens.Single(token => token.TokenHash == SecretToken.Hash(rawToken));
+            store.ResetRotation(presented);
+            var (winner, _) = presented.Rotate(clock.UtcNow, TimeSpan.FromDays(30));
+            store.AddAsync(winner).GetAwaiter().GetResult();
+            WinnerSuccessorId = winner.Id;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
 }
