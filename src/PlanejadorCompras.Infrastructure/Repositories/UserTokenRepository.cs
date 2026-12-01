@@ -26,6 +26,16 @@ public sealed class UserTokenRepository : IUserTokenRepository
             .FirstOrDefaultAsync(x => x.TokenHash == tokenHash && x.Type == type, cancellationToken);
     }
 
+    public async Task<DateTime?> GetLatestExpirationAsync(
+        Guid userId,
+        string type,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.UserTokens
+            .Where(token => token.UserId == userId && token.Type == type)
+            .MaxAsync(token => (DateTime?)token.ExpiresAt, cancellationToken);
+    }
+
     public async Task RemoveByUserAndTypeAsync(
         Guid userId,
         string type,
